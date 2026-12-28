@@ -18,6 +18,7 @@ import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -48,16 +49,21 @@ class Spotter(context: Context) {
     fun release() { stream.release(); engine.release() }
 }
 
-/** Turns a stretch of speech into the numbers that tell voices apart, on the phone itself. */
+/**
+ * Turns a stretch of speech into the numbers that tell voices apart, on the phone itself. Two engines with an equal say:
+ * they are seldom wrong about the same person.
+ */
 class Listener(context: Context) {
-    private val engine = SpeakerEmbeddingExtractor(context.assets, SpeakerEmbeddingExtractorConfig("kws/speaker.onnx", numThreads = 1))
+    private val engines = listOf("kws/speaker.onnx", "kws/speaker2.onnx").map { SpeakerEmbeddingExtractor(context.assets, SpeakerEmbeddingExtractorConfig(it, numThreads = 2)) }
 
-    fun voice(x: FloatArray): FloatArray {
-        val s = engine.createStream()
-        try { s.acceptWaveform(x, Ear.RATE); s.inputFinished(); return engine.compute(s) } finally { s.release() }
-    }
+    fun voice(x: FloatArray): FloatArray = Voiceprint.join(engines.map { e ->
+        val s = e.createStream()
+        try { s.acceptWaveform(x, Ear.RATE); s.inputFinished(); e.compute(s) } finally { s.release() }
+    })
 
-    fun release() = engine.release()
+    fun release() = engines.forEach { it.release() }
+
+    companion object { /** How many numbers describe a voice. */ const val SIZE = 448 }
 }
 
 /**
@@ -129,7 +135,7 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
             while (alive) {
                 val n = rec.read(chunk, 0, CHUNK)
                 if (n <= 0) break
-                val pcm = replay?.removeFirstOrNull() ?: chunk.copyOf(n)
+                val pcm = replay?.poll() ?: chunk.copyOf(n)
                 val rms = rms(pcm)
 
                 // Android feeds pure zeros to apps it does not allow to listen.
@@ -169,7 +175,7 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
         private const val PREROLL_MS = 256
 
         /** Sound played instead of the microphone, only by the tests. */
-        @Volatile var replay: ArrayDeque<ShortArray>? = null
+        @Volatile var replay: ConcurrentLinkedQueue<ShortArray>? = null
 
         fun floats(c: List<ShortArray>): FloatArray { val f = FloatArray(c.sumOf { it.size }); var i = 0; for (s in c) for (v in s) f[i++] = v / 32768f; return f }
         /** From 0 to 1, what the water shows: how far a voice stands out of the room, however faint the microphone. */

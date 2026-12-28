@@ -100,7 +100,7 @@ class TestHooks : BroadcastReceiver() {
                 v.keys.filter { it !in mine }.joinToString(" ") { "$it=${p.likeness(v.getValue(it)) >= p.bar}" } + " bar=${p.bar} " + v.keys.joinToString { "$it %.2f".format(p.likeness(v.getValue(it))) } + " %.0f ms each".format(ms)
             }
             "hear" -> {
-                val d = ArrayDeque<ShortArray>()
+                val d = Ear.replay ?: java.util.concurrent.ConcurrentLinkedQueue()
                 fun quiet(ms: Int) = repeat(ms / Ear.CHUNK_MS) { n -> d += ShortArray(Ear.CHUNK) { (((it * 7919 + n * 104729) % 41) - 20).toShort() } }
                 quiet(600)
                 for (f in arg.split(",")) { wav(c, "voices/$f.wav").toList().chunked(Ear.CHUNK).forEach { if (it.size == Ear.CHUNK) d += it.toShortArray() }; quiet(1100) }

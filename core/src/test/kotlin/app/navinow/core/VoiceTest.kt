@@ -12,9 +12,11 @@ class VoiceTest {
         val me = person(1); val calls = List(5) { says(me, it, 1.2f) }; val rest = List(5) { says(me, 50 + it, 1f) }
         val p = Voiceprint.learn(calls, rest, (calls + rest).map { says(it, 9, .6f) })
         val back = Voiceprint.decode(p.encode())!!
-        assertTrue(back.bar in .37f.. .5f)
+        assertTrue(back.bar in .38f.. .54f)
         assertEquals(p.likeness(calls[0]), back.likeness(calls[0]))
         repeat(30) { assertTrue(back.likeness(says(me, 200 + it, 1.2f)) > back.bar); assertTrue(back.likeness(says(person(5 + it), it, 1f)) < back.bar) }
+        val a = floatArrayOf(3f, 0f); val b = floatArrayOf(0f, 0f, 5f); val c = floatArrayOf(1f, 0f, 0f)
+        assertEquals(.5f, Voiceprint.dot(Voiceprint.join(listOf(a, b)), Voiceprint.join(listOf(a, c))), 1e-5f)
         assertNull(Voiceprint.decode("nonsense"))
     }
 

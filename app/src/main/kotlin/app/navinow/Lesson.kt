@@ -50,7 +50,7 @@ class Lesson(private val context: Context, private val vault: Vault) {
                 while (alive) {
                     val n = rec.read(chunk, 0, Ear.CHUNK)
                     if (n <= 0) { over.value = false; return }
-                    val pcm = Ear.replay?.removeFirstOrNull() ?: chunk.copyOf(n)
+                    val pcm = Ear.replay?.poll() ?: chunk.copyOf(n)
                     val rms = Ear.rms(pcm)
                     floor = if (rms < floor) floor * .8f + rms * .2f else min(floor * 1.004f + .05f, 3000f)
                     val voiced = rms > max(80f, floor * 1.9f)
@@ -66,7 +66,7 @@ class Lesson(private val context: Context, private val vault: Vault) {
                     val v = x?.let(ear::voice)
                     // Someone else, or a noise: it must not become part of the owner's voice.
                     val same = v != null && (voices.size < 2 ||
-                        Voiceprint.dot(Voiceprint.mean(voices), Voiceprint.unit(v)) > (if (line.call) .4f else .48f) - .12f * missed)
+                        Voiceprint.dot(Voiceprint.mean(voices), Voiceprint.unit(v)) > (if (line.call) .34f else .42f) - .1f * missed)
                     take.clear(); part.value = 0f; hit = false
                     if (same) { clips += x!!; voices += Voiceprint.unit(v!!); tap(); break }
                     missed++; again.value++

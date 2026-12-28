@@ -41,4 +41,4 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 Helium pilote l'écran. S'il est saturé, Navi passe seul à un modèle plus rapide.
 
-Merci à [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (mot de réveil), [3D-Speaker](https://github.com/modelscope/3D-Speaker) (reconnaissance de la voix) et [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (verre liquide), sous licence Apache 2.0.
+Merci à [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (mot de réveil), [3D-Speaker](https://github.com/modelscope/3D-Speaker) et [WeSpeaker](https://github.com/wenet-e2e/wespeaker) (reconnaissance de la voix) et [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (verre liquide), sous licence Apache 2.0.

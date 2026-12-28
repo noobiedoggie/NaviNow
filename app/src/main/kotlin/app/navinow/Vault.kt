@@ -41,9 +41,9 @@ class Vault(private val context: Context) {
 
     fun saveKey(value: String) = prefs.edit().putString("key", seal(value.trim())).apply()
 
-    /** The owner's voice, once learnt. It stays on the phone, encrypted like the key. */
+    /** The owner's voice, once learnt. It stays on the phone, encrypted like the key. One learnt by older engines is void. */
     var print: Voiceprint?
-        get() = prefs.getString("print", null)?.let(::open)?.let(Voiceprint::decode)
+        get() = prefs.getString("print", null)?.let(::open)?.let(Voiceprint::decode)?.takeIf { it.size == Listener.SIZE }
         set(v) = prefs.edit().putString("print", v?.let { seal(it.encode()) }).apply()
 
     private fun seal(value: String): String {

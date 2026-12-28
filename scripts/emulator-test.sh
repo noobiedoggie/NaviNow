@@ -24,12 +24,12 @@ adb logcat -c; (while sleep .2; do adb logcat -v brief -s 'Navi:*' 2> /dev/null;
 adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 5; shot 1-setup
 hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-voice
 read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
-hook who "" "iapetus_00=false .*leda_00=false .*orus_09=true orus_10=true" 60
+hook who "" "iapetus_00=false iapetus_09=false leda_00=false leda_09=false orus_09=true orus_10=true" 60
 # The owner reads the lines, a stranger tries to slip in: Navi asks again and learns only the owner.
 press 500 833; sleep 2; shot 2a-lesson
 hook hear "orus_00,orus_01" "playing"; sleep 2; shot 2b-lesson; sleep 5; hook print "" "learnt=false"
 hook hear "orus_02,orus_05,leda_09,orus_06,orus_03,orus_07,orus_08,orus_04" "playing"; sleep 8; shot 2c-lesson; sleep 9; shot 2d-lesson
-said "voice learnt" "learns the voice" 25; shot 2e-learnt
+said "voice learnt" "learns the voice" 45; shot 2e-learnt
 hook print "" "learnt=true"; sleep 2; shot 2f-setup-control
 adb shell settings put secure enabled_accessibility_services $P/$P.NaviService
 adb shell settings put secure accessibility_enabled 1; sleep 4; true
