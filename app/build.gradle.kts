@@ -2,9 +2,9 @@ import java.net.URI
 import java.security.MessageDigest
 
 plugins {
-    id("com.android.application") version "8.13.0"
+    id("com.android.application")
     kotlin("android")
-    kotlin("plugin.compose") version "2.2.21"
+    kotlin("plugin.compose")
 }
 
 val sherpaVersion = "2.0.4"
