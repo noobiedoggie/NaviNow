@@ -41,7 +41,7 @@ class Voice(
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = onMessage(webSocket, bytes.utf8())
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                finish(if (code == 1000) null else BrainError(if ("quota" in reason) 429 else code, reason, Gemini.retryDelay(reason)))
+                finish(if (code == 1000) null else BrainError(if ("quota" in reason) 429 else if ("API key" in reason) 401 else code, reason, Gemini.retryDelay(reason)))
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                 finish(BrainError(response?.code ?: 0, t.message ?: "Connection lost"))

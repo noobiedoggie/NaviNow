@@ -17,11 +17,18 @@ note() { tail -n "+$N" out/navi.txt | grep -qE "$1"; }
 said() { for _ in $(seq "$3"); do note "$1" && break; sleep 1; done; if note "$1"; then echo "PASS  $2"; else echo "FAIL  $2"; tail -n "+$N" out/navi.txt | tail -25 | cut -c1-160; fails=$((fails+1)); fi; }
 adb shell settings put global hide_error_dialogs 1
 # Right after booting the emulator is too busy to say anything about the app.
-for _ in $(seq 30); do read -r l _ < <(adb shell cat /proc/loadavg); echo "load $l"; [ "${l%.*}" -lt 4 ] && break; sleep 3; done
+calm() { for _ in $(seq 30); do read -r l _ < <(adb shell cat /proc/loadavg); echo "load $l"; [ "${l%.*}" -lt 4 ] && break; sleep 3; done; }
+calm
 adb install -r -g "$APK" || exit 1
 # Clearing the log elsewhere can cut this reader off: it starts again.
 adb logcat -c; (while sleep .2; do adb logcat -v brief -s 'Navi:*' 2> /dev/null; done) > out/navi.txt & L=$!; N=1
-adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 5; shot 1-setup
+# Without a graphics card the very first frame can take over five seconds, and Android then closes the app: say it, and open it again.
+for _ in 1 2 3; do
+  adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 12; calm
+  adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$P" && break
+  echo "NOTE  Android closed the app at its first frame, opening it again"
+done
+shot 1-setup
 hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-voice
 read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
 hook who "" "iapetus_00=false iapetus_09=false leda_00=false leda_09=false orus_09=true orus_10=true" 60
