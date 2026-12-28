@@ -29,8 +29,8 @@ android {
         applicationId = "app.navinow"
         minSdk = 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
         androidResources.localeFilters += listOf("fr", "en")
     }
 

@@ -108,7 +108,8 @@ rest() { for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; 
 hook called "orus_12,orus_14" "orus_12=true.*orus_14=true"
 mark; hook hear "leda_14" "playing"; said "called: " "hears a stranger say the nickname" 12; sleep 3; hook state "" "phase=ASLEEP assistant=true"
 mark; hook hear "orus_14" "playing"; said "called: " "hears the nickname" 12; hook state "" "phase=LISTENING.*text=\|Ouvre la" 30 8; shot b0-nickname; rest
-mark; hook hear "orus_00,orus_10" "playing"; hook text "Je voudrais que tu" "seen=true"; shot b1-owner; hook state "" "phase=LISTENING"; hook text "param.tres du t.l.phone.*page r.seau" "seen=true"; shot b1-text
+# The words are written while they are said: the sentence starts at 2.7 s and "page réseau" is said about four seconds later.
+mark; hook hear "orus_00,orus_10" "playing"; (sleep 3; shot b1-owner) & hook text "Je voudrais que tu;param.tres du t.l.phone.*page r.seau" "all=true"; cat out/last.txt; shot b1-text
 said "says again" "says it did not understand" 25; shot b2-again
 sleep 2; hook state "" "phase=(LISTENING|SPEAKING)"
 rest; hook state "" "phase=ASLEEP assistant=true"

@@ -19,12 +19,14 @@ import java.util.concurrent.LinkedBlockingQueue
 class Scribe(private val context: Context) {
     /** What was read in a clip, and when each token was said, in seconds from its start. */
     class Reading(val text: String, val tokens: List<String>, val times: List<Float>)
-    private class Clip(val sound: List<ShortArray>, val leads: List<Float>, val use: (Reading) -> Boolean)
+    private class Clip(val sound: List<ShortArray>, val leads: List<Float>, val round: Int, val use: (Reading) -> Boolean)
 
     /** Live sound, or a [Clip]. */
     private val inbox = LinkedBlockingQueue<Any>()
     @Volatile private var alive = true
     @Volatile private var fresh = false
+    /** Clips of an earlier round are no longer of use. */
+    @Volatile private var round = 0
     private val thread = Thread({ loop() }, "navi-scribe").apply { start() }
 
     fun feed(pcm: ShortArray) { if (alive) inbox.add(pcm) }
@@ -32,9 +34,12 @@ class Scribe(private val context: Context) {
     /** Forgets what was said and starts a new line. */
     fun restart() { fresh = true; inbox.removeIf { it is ShortArray }; Navi.draft.value = "" }
 
+    /** Navi was called: the clips still waiting are dropped, for what is said now to be written without delay. */
+    fun hurry() { round++; inbox.removeIf { it is Clip } }
+
     /** Reads a short clip up to twice, or in every way it can when [all] is on, until [use] has what it wants. [use] runs on the reader's thread. False when there is no reader. */
     fun read(clip: List<ShortArray>, all: Boolean = false, use: (Reading) -> Boolean): Boolean =
-        alive && inbox.add(Clip(clip, if (all) listOf(.3f, 1f, .7f, 0f) else listOf(.3f, 1f), use))
+        alive && inbox.add(Clip(clip, if (all) listOf(.3f, 1f, .7f, 0f) else listOf(.3f, 1f), round, use))
 
     fun release() { alive = false; thread.interrupt() }
 
@@ -85,7 +90,7 @@ class Scribe(private val context: Context) {
                 s.acceptWaveform(FloatArray((lead * Ear.RATE).toInt()), Ear.RATE)
                 s.acceptWaveform(x, Ear.RATE)
                 s.acceptWaveform(FloatArray(Ear.RATE * 13 / 10), Ear.RATE)
-                while (engine.isReady(s)) engine.decode(s)
+                while (engine.isReady(s)) { if (clip.round != round) return; engine.decode(s) }
                 engine.getResult(s)
             } finally { s.release() }
             if (clip.use(Reading(r.text, r.tokens.toList(), r.timestamps.map { it - lead }))) return

@@ -105,7 +105,7 @@ class TestHooks : BroadcastReceiver() {
                 fun quiet(ms: Int) = repeat(ms / Ear.CHUNK_MS) { n -> d += ShortArray(Ear.CHUNK) { (((it * 7919 + n * 104729) % 41) - 20).toShort() } }
                 quiet(600)
                 for (f in arg.split(",")) { wav(c, "voices/$f.wav").toList().chunked(Ear.CHUNK).forEach { if (it.size == Ear.CHUNK) d += it.toShortArray() }; quiet(1100) }
-                Ear.replay = d
+                played = System.nanoTime(); Ear.replay = d
                 "playing ${d.size * Ear.CHUNK_MS} ms"
             }
             "print" -> Vault(c).print.let { "learnt=${it != null} bar=${it?.bar}" }
@@ -114,8 +114,11 @@ class TestHooks : BroadcastReceiver() {
             "wake" -> { s!!.assistant!!.wake(); "awake" }
             "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value} muted=${Navi.muted.value} " +
                 "recording=${c.getSystemService(android.media.AudioManager::class.java).activeRecordingConfigurations.size} text=${Navi.heard.value}|${Navi.draft.value}|"
-            // What is said can be on screen for a second only: it is watched from here rather than asked for now and then.
-            "text" -> withTimeoutOrNull(15_000) { Navi.draft.first { Regex(arg) in it } }.let { "seen=${it != null} $it" }
+            // What is said is on screen for a moment only: it is watched from here, and how long it took since the sound started is told.
+            "text" -> StringBuilder("seen=").apply {
+                val all = withTimeoutOrNull(20_000) { arg.split(";").forEach { w -> append("[${Navi.draft.first { Regex(w) in it }}] %.1f s ".format((System.nanoTime() - played) / 1e9)) }; true }
+                append("all=${all == true}")
+            }.toString()
             "apps" -> withContext(Dispatchers.Default) { s!!.phone.apps().joinToString() }
             // Where the finger finds the square.
             "square" -> s!!.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let {
@@ -141,5 +144,9 @@ class TestHooks : BroadcastReceiver() {
         return ShortArray((raw.size - 44) / 2).also { ByteBuffer.wrap(raw, 44, raw.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
     }
 
-    companion object { private var overlay: Overlay? = null }
+    companion object {
+        private var overlay: Overlay? = null
+        /** When the last sound started. */
+        private var played = 0L
+    }
 }

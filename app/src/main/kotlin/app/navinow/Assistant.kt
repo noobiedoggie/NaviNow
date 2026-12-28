@@ -100,7 +100,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         wokenAt = System.currentTimeMillis()
         stale = false
         gate.trust()
-        scribe.restart(); preroll.forEach(scribe::feed); still = 0
+        scribe.hurry(); scribe.restart(); preroll.forEach(scribe::feed); still = 0
         ear.streaming = true
         scope.launch { wake() }
     }
@@ -157,6 +157,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
             Navi.behind.value = withTimeoutOrNull(180) { phone.display() }
             overlay.show()
         } else overlay.show()
+        scribe.hurry()
         ear.streaming = true
         if (voice == null) {
             if (task?.isActive == true) intro += "[NAVI] A task is running: \"$goal\". The user is calling you about it. Listen."
