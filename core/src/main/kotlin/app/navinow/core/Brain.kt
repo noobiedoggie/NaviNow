@@ -24,6 +24,8 @@ interface Brain {
 
 object Gemini {
     const val HOST = "https://generativelanguage.googleapis.com"
+    /** Only the tests ever change it. */
+    @Volatile var host = HOST
     const val HELIUM = "gemini-helium"
     const val FAST = "gemini-3.5-flash-lite"
     const val LIVE = "gemini-4-live"
@@ -51,7 +53,7 @@ object Gemini {
         return ms.takeIf { it > 0 }
     }
 
-    fun liveRequest(key: String, host: String = HOST): Request = Request.Builder()
+    fun liveRequest(key: String, host: String = this.host): Request = Request.Builder()
         .url("$host/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
         .header("x-goog-api-key", key).build()
 
@@ -67,7 +69,7 @@ class RestBrain(
     private val key: () -> String,
     override val name: String,
     private val thinking: String?,
-    private val host: String = Gemini.HOST,
+    private val host: String = Gemini.host,
     private val http: OkHttpClient = Gemini.http,
 ) : Brain {
     override suspend fun decide(ask: Ask): List<Call> {
@@ -105,7 +107,7 @@ class RestBrain(
 class LiveBrain(
     private val key: () -> String,
     override val name: String,
-    private val host: String = Gemini.HOST,
+    private val host: String = Gemini.host,
     private val http: OkHttpClient = Gemini.http,
 ) : Brain {
     override suspend fun decide(ask: Ask): List<Call> {

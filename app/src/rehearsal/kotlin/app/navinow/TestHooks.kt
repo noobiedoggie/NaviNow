@@ -86,6 +86,9 @@ class TestHooks : BroadcastReceiver() {
                 if (p == "ASLEEP") o.hide() else o.show()
                 "shown"
             }
+            // A whole conversation with scripts/fake-google.py: heard, understood, done on screen, told, back to sleep.
+            "talk" -> { Gemini.host = "http://127.0.0.1:$arg"; Vault(c).run { enabled = false; s!!.refresh(); enabled = true; s.refresh() }; "restarted=${s!!.assistant != null}" }
+            "wake" -> { s!!.assistant!!.wake(); "awake" }
             "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value}"
             else -> "?"
         }

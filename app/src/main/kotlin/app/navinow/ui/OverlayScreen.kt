@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import app.navinow.core.Tank
 import app.navinow.Dock
 import app.navinow.Navi
 import app.navinow.Phase
@@ -75,7 +76,7 @@ private fun Square(phase: Phase, shown: Boolean, dock: Dock, side: Dp, clock: Fl
     val wind = animateFloatAsState(if (phase == Phase.THINKING) .5f else level, spring(stiffness = 300f), label = "wind")
     val photo by Navi.behind.collectAsState()
     val clear = animateFloatAsState(if (photo == null) 0f else 1f, tween(400), label = "clear")
-    val slosh = remember { Slosh().apply { water.launch() } }
+    val tank = remember { Tank().apply { water.launch() } }
     val density = LocalDensity.current.density
     val half = with(LocalDensity.current) { side.toPx() / 2 }
     val behind = rememberBehind { (pos() - Offset(half, half)).round() }
@@ -84,7 +85,7 @@ private fun Square(phase: Phase, shown: Boolean, dock: Dock, side: Dp, clock: Fl
             .graphicsLayer { alpha = (grow * 1.6f).coerceIn(0f, 1f); val k = (.4f + .6f * grow) * lift; scaleX = k; scaleY = k },
     ) {
         Box(Modifier.matchParentSize().glass(behind, RoundedCornerShape(27), Color.White.copy(.12f), blur = 2.dp, bend = 14.dp))
-        Mark(Modifier.matchParentSize(), clock, slosh, { pos() / density }, { wind.value }, { clear.value })
+        Mark(Modifier.matchParentSize(), clock, tank, { pos() / density }, { wind.value }, { clear.value })
     }
 }
 

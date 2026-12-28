@@ -30,10 +30,13 @@ class Setup(private val c: Context, private val vault: Vault) {
         Step.KEY -> vault.hasKey()
         Step.MIC -> c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         Step.CONTROL -> Navi.connected.value
-        Step.AUTOSTART -> !xiaomi || miui(10008) ?: vault.visited(s.name)
-        Step.POPUP -> !xiaomi || miui(10021) ?: vault.visited(s.name)
-        Step.BATTERY -> c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) || vault.visited(s.name)
+        Step.AUTOSTART -> !xiaomi || xiaomi(10008, s)
+        Step.POPUP -> !xiaomi || xiaomi(10021, s)
+        Step.BATTERY -> c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName) || vault.visits(s.name) > 0
     }
+
+    /** Some versions misreport a switch that is on: after a second visit, take the user's word for it. */
+    private fun xiaomi(op: Int, s: Step) = miui(op).let { it == true || vault.visits(s.name) >= (if (it == null) 1 else 2) }
 
     /** Xiaomi's own permissions have no public API. Null when the phone does not say. */
     private fun miui(op: Int): Boolean? = runCatching {

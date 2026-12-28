@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import app.navinow.core.Tank
 import app.navinow.*
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -61,7 +62,7 @@ fun HomeScreen(
             val push by animateFloatAsState(if (pressed) .94f else 1f, spring(dampingRatio = .4f, stiffness = 500f), label = "push")
             // The square can be thrown around: it springs back, the water takes longer to calm down.
             val pull = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-            val slosh = remember { Slosh().apply { water.launch() } }
+            val tank = remember { Tank().apply { water.launch() } }
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current.density
             Mark(
@@ -83,7 +84,7 @@ fun HomeScreen(
                         }
                     }
                     .pointerInput(live) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { if (live) onWake() }) },
-                clock, slosh, { pull.value / density }, { level.value },
+                clock, tank, { pull.value / density }, { level.value },
             )
             Spacer(Modifier.height(44.dp))
             AnimatedContent(

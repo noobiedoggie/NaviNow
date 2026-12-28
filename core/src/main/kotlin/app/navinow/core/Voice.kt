@@ -14,7 +14,7 @@ class Voice(
     private val voiceName: String,
     private val system: String,
     private val listener: Listener,
-    private val host: String = Gemini.HOST,
+    private val host: String = Gemini.host,
     private val http: OkHttpClient = Gemini.http,
 ) {
     interface Listener {

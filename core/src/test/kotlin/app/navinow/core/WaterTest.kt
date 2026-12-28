@@ -40,4 +40,21 @@ class WaterTest {
         val w = Water().apply { run(1f, stir = 1f) }
         assertTrue(w.h.maxOf { abs(it) } in .01f..(.2f), "${w.h.max()}")
     }
+
+    /** Drags the square [far] dp to the right in [time] seconds, like a finger would. Returns the steepest lean and wave. */
+    private fun drag(far: Float, time: Float): Pair<Float, Float> {
+        val tank = Tank(); var lean = 0f; var wave = 0f
+        for (f in 0..((time + .5f) * 120).toInt()) {
+            val u = (f / 120f / time).coerceAtMost(1f)
+            tank.frame(1f + f / 120f, far * u * u * (3 - 2 * u), 0f, 0f)
+            lean = maxOf(lean, abs(tank.water.lean)); wave = maxOf(wave, tank.water.h.maxOf { abs(it) })
+        }
+        return lean to wave
+    }
+
+    @Test fun `slow and fast drags both show, neither overflows`() {
+        val (slowLean, slowWave) = drag(150f, 1f); val (fastLean, fastWave) = drag(260f, .28f)
+        println("slow $slowLean rad $slowWave, fast $fastLean rad $fastWave")
+        assertTrue(slowLean > .06f && slowWave > .03f); assertTrue(fastLean > slowLean * 1.5f && fastLean < 1f); assertTrue(fastWave < .25f)
+    }
 }

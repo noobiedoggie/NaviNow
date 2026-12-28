@@ -7,8 +7,9 @@ hook() { # name, argument, expected pattern, timeout
   adb logcat -c; adb shell "am broadcast -n $P/.TestHooks --es do '$1' --es arg '$2'" > /dev/null
   for _ in $(seq "${4:-30}"); do sleep 1; adb logcat -d -s NaviTest:I | grep -q "$1 =>" && break; done
   sleep 1; adb logcat -d -s NaviTest:I | sed 's/^.*NaviTest: //' > out/last.txt; cat out/last.txt >> out/log.txt
-  if grep -qE "$3" out/last.txt; then echo "PASS  $1 $2"; else echo "FAIL  $1 $2"; head -c 3000 out/last.txt; fails=$((fails+1)); fi
+  if grep -qE "$3" out/last.txt; then echo "PASS  $1 $2"; else echo "FAIL  $1 $2"; head -c 3000 out/last.txt; echo "-- before"; tail -n 45 out/log.txt | cut -c1-160; adb logcat -d -b crash | grep -E "Process:|Exception|Error" | head -5; fails=$((fails+1)); fi
 }
+adb shell settings put global hide_error_dialogs 1
 adb install -r -g "$APK" || exit 1
 adb shell am start -W -n $P/.MainActivity; sleep 5; shot 1-setup
 hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-control
@@ -34,6 +35,19 @@ hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-ag
 hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
 hook overlay "ACTING||Lance la partie" "shown"; sleep .4; shot 9-acting; sleep 1; shot 9b-acting
 hook overlay "ASLEEP||" "shown"; sleep 1
+
+# A whole conversation with a stand-in for Google: heard, done on screen although Helium is saturated, told, back to sleep.
+pip install -q --break-system-packages aiohttp; python3 scripts/fake-google.py 8899 > out/google.txt 2>&1 & G=$!
+until grep -q . <(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8899/ | grep 404); do sleep .5; done
+adb reverse tcp:8899 tcp:8899; adb shell input keyevent HOME; sleep 1
+hook talk 8899 "restarted=true"; hook wake "" "awake"
+for n in 1 2 3 4 5 6; do shot "a$n-talk"; sleep 1.2; done
+for _ in $(seq 40); do grep -q "VOICE told" out/google.txt && break; sleep 1; done; shot a7-told
+expect() { if grep -qE "$1" out/google.txt; then echo "PASS  google: $1"; else echo "FAIL  google: $1"; fails=$((fails+1)); fi; }
+expect "VOICE models/gemini-4-live key True"; expect "VOICE heard the microphone"; expect "VOICE tool answer .*Started"
+expect "HELIUM key True image True"; expect "AGENT image True -> tap"; expect "AGENT image True -> done"; expect "VOICE told: .*C'est ouvert"
+for _ in $(seq 25); do sleep 1; hook state "" "phase=ASLEEP" 3 | grep -q PASS && break; done; hook state "" "phase=ASLEEP"
+kill $G; cat out/google.txt
 
 # The boat must survive a crash of the service process and come back by itself.
 adb shell am kill $P; adb logcat -d -b crash | grep -A25 "$P" | head -60 | tee out/crash.txt

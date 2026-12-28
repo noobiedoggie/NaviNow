@@ -4,6 +4,10 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sign
 import kotlin.math.sin
 
 /**
@@ -86,4 +90,34 @@ class Water(private val n: Int = 28) {
         const val TOP = .24f
         const val SIDE = .13f
     }
+}
+
+/** Turns the movement of the square on screen into what its water feels. */
+class Tank {
+    val water = Water()
+    private var x = Float.NaN
+    private var y = 0f
+    private var vx = 0f
+    private var vy = 0f
+    private var ax = 0f
+    private var ay = 0f
+    private var then = 0f
+
+    /** Called at each frame with the time in seconds and the place of the square, in dp. */
+    fun frame(t: Float, toX: Float, toY: Float, wind: Float) {
+        val dt = t - then
+        if (dt <= 0f) return
+        then = t
+        if (x.isNaN() || dt > .2f) { x = toX; y = toY; vx = 0f; vy = 0f; ax = 0f; ay = 0f; return }
+        // Fingers and frames are not in step: smooth the speed before deriving it.
+        val soft = dt / (dt + .035f); val quick = dt / (dt + .02f)
+        val nx = vx + ((toX - x) / dt - vx) * soft; val ny = vy + ((toY - y) / dt - vy) * soft
+        ax += ((nx - vx) / dt - ax) * quick; ay += ((ny - vy) / dt - ay) * quick
+        x = toX; y = toY; vx = nx; vy = ny
+        // Moving along raises ripples of its own.
+        water.step(dt, feel(ax), -feel(ay), max(wind, (hypot(vx, vy) / 1400f).coerceAtMost(.8f)))
+    }
+
+    /** Gentle moves show, brutal ones do not overflow. */
+    private fun feel(a: Float) = sign(a) * (abs(a) / 3400f).pow(.68f)
 }

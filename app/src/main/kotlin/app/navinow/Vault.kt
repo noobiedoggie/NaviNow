@@ -28,8 +28,8 @@ class Vault(private val context: Context) {
         set(v) = prefs.edit().putFloat("spotX", v?.first ?: 0f).putFloat("spotY", v?.second ?: 0f).apply()
 
     /** Setup pages that expose no readable state (Xiaomi): remembered once opened. */
-    fun visited(step: String) = prefs.getBoolean("step_$step", false)
-    fun visit(step: String) = prefs.edit().putBoolean("step_$step", true).apply()
+    fun visits(step: String) = prefs.getInt("visits_$step", 0)
+    fun visit(step: String) = prefs.edit().putInt("visits_$step", visits(step) + 1).apply()
 
     fun hasKey() = prefs.contains("key") || bundled() != null
 
