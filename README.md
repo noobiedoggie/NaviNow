@@ -14,7 +14,7 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 ## Installer
 
-1. Télécharge l'APK dans [Releases](../../releases/latest) et ouvre-le. Il faut Android 12 ou plus (arm64).
+1. Télécharge [navi-now.apk](navi-now.apk?raw=true) et ouvre-le. Il faut Android 12 ou plus (arm64).
 2. Copie ta clé [Google AI Studio](https://aistudio.google.com/apikey), puis suis les boutons de l'appli.
 
 **Xiaomi (HyperOS)** : si « Navi Now » est grisé dans Accessibilité, va dans Infos de l'appli › ⋮ › *Autoriser les paramètres restreints*, puis recommence.
