@@ -48,15 +48,19 @@ class TestHooks : BroadcastReceiver() {
                 val steps = arg.split(";").map { it.split("|") }.toMutableList()
                 val brain = object : Brain {
                     override val name = "script"
+                    var late = 0
                     override suspend fun decide(ask: Ask): List<Call> {
-                        val (n, a) = steps.removeAt(0).let { it[0] to it.getOrElse(1) { "" } }
+                        val (n, a) = steps.first().let { it[0] to it.getOrElse(1) { "" } }
                         val id = Regex("(?m)^(\\d+) \\w+ \"[^\"]*${Regex.escape(a)}", RegexOption.IGNORE_CASE).find(ask.text)?.groupValues?.get(1)?.toInt()
+                        // The emulator is slow: give the screen a few seconds to appear.
+                        if ((n == "tap" && id == null || n == "type_text" && !Regex("(?m)^\\d+ field").containsMatchIn(ask.text)) && ++late < 8) return listOf(Call("wait", buildJsonObject { put("seconds", 1) }))
+                        steps.removeAt(0); late = 0
                         return listOf(Call(n, buildJsonObject {
                             when (n) {
                                 "tap" -> put("id", id ?: error("\"$a\" not on screen:\n${ask.text}"))
                                 "type_text" -> { put("text", a); put("submit", false); Regex("(?m)^(\\d+) field").find(ask.text)?.let { put("id", it.groupValues[1].toInt()) } }
                                 "scroll" -> put("direction", a); "press" -> put("key", a); "open_url" -> put("url", a); "wait" -> put("seconds", 1)
-                                "chess_move" -> { put("from", a.take(2)); put("to", a.takeLast(2)); put("bottom", "white") }
+                                "play_chess" -> {}
                                 "done" -> { put("summary", "ok"); put("success", true) }
                                 else -> put("name", a)
                             }

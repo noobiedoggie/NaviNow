@@ -1,7 +1,6 @@
 package app.navinow.core
 
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
 data class Outcome(val success: Boolean, val summary: String)
 
@@ -25,7 +24,7 @@ class Agent(
 ) {
     private val log = ArrayList<String>()
     private val notes = LinkedHashSet<String>()
-    private var lastReply = emptySet<Int>()
+    private val match = Match(device, listener)
 
     suspend fun run(goal: String): Outcome {
         var misses = 0
@@ -83,8 +82,7 @@ class Agent(
         val target = s.node(c.int("id"))?.text?.take(40)?.takeIf { it.isNotBlank() }?.let { " \"$it\"" }
             ?: c.int("x")?.let { " @$it,${c.int("y")}" } ?: ""
         val extra = listOf("text", "direction", "key", "name", "url", "seconds").mapNotNull { c.str(it) }.joinToString(" ") { "\"${it.take(80)}\"" }
-        val move = if (c.name == "chess_move") " ${c.str("from")}${c.str("to")}" else ""
-        return "$target${if (extra.isEmpty()) "" else " $extra"}$move"
+        return "$target${if (extra.isEmpty()) "" else " $extra"}"
     }
 
     private suspend fun act(c: Call, s: Screen): String {
@@ -128,68 +126,9 @@ class Agent(
             "open_app" -> { listener.onAction(label, null, null); device.openApp(c.str("name") ?: "")?.let { OK } ?: "app not installed" }
             "open_url" -> { listener.onAction(label, null, null); ok(device.openUrl(c.str("url") ?: "")) }
             "wait" -> { listener.onAction(label, null, null); delay((c.int("seconds") ?: 1).coerceIn(1, 5) * 1000L); OK }
-            "chess_move" -> chess(c, s, label)
+            "play_chess" -> match.play(c.str("fen"))
             else -> "unknown action"
         }
-    }
-
-    private suspend fun chess(c: Call, s: Screen, label: String): String {
-        val px = s.pixels ?: return "board not visible"
-        val board = BoardFinder.find(px) ?: return "no chessboard found on screen"
-        val k = s.width.toFloat() / px.width
-        val white = c.str("bottom") != "black"
-        val (ax, ay) = c.str("from")?.let { board.square(it, white) } ?: return "bad square"
-        val (bx, by) = c.str("to")?.let { board.square(it, white) } ?: return "bad square"
-        fun Int.up() = (this * k).toInt()
-        listener.onAction(label.ifBlank { "${c.str("from")} → ${c.str("to")}" }, ax.up(), ay.up())
-        if (!device.tap(ax.up(), ay.up())) return "failed"
-        delay(140)
-        listener.onAction("", bx.up(), by.up())
-        if (!device.tap(bx.up(), by.up())) return "failed"
-
-        // Wait for our move to land, then for the opponent's: it shows as a change on other squares.
-        delay(350)
-        val before = sample(px, board)
-        val own = own(c.str("from")!!.trim().lowercase(), c.str("to")!!.trim().lowercase(), white)
-        var prev = before
-        var mine: IntArray? = null
-        var quiet = 0
-        for (i in 0 until 16) {
-            val cur = device.observe().pixels?.let { sample(it, board) } ?: break
-            quiet = if (changed(prev, cur).isEmpty()) quiet + 1 else 0
-            prev = cur
-            val all = changed(before, cur)
-            if (all.isEmpty()) { if (quiet >= 3) return "the board did not change, the move was refused" }
-            else if (quiet >= 1) {
-                val settled = mine ?: cur.also { mine = it }
-                val reply = (all - own - lastReply).ifEmpty { changed(settled, cur) }
-                if (reply.isNotEmpty()) { lastReply = reply; return "$OK, the opponent has replied, it is your turn" }
-            }
-            delay(200)
-        }
-        return "$OK, the opponent has not replied yet"
-    }
-
-    /** Squares (0 is top left) that our own move may touch, castling and en passant included. */
-    private fun own(from: String, to: String, white: Boolean): Set<Int> {
-        fun at(f: Char, r: Char) = ((r - '1').let { if (white) 7 - it else it }) * 8 + (f - 'a').let { if (white) it else 7 - it }
-        val out = hashSetOf(at(from[0], from[1]), at(to[0], to[1]), at(to[0], from[1]))
-        if (from in listOf("e1", "e8") && from[1] == to[1] && to[0] in "cg") for (f in if (to[0] == 'g') "efgh" else "abcde") out += at(f, from[1])
-        return out
-    }
-
-    private fun sample(p: Pixels, b: Board): IntArray = IntArray(64 * 9) { i ->
-        val sq = i / 9; val s = i % 9
-        val x = (b.left + (sq % 8 + .3f + .2f * (s % 3)) * b.cell).toInt().coerceIn(0, p.width - 1)
-        val y = (b.top + (sq / 8 + .3f + .2f * (s / 3)) * b.cell).toInt().coerceIn(0, p.height - 1)
-        p.argb[y * p.width + x]
-    }
-
-    /** Squares whose centre no longer looks the same. */
-    private fun changed(a: IntArray, b: IntArray): Set<Int> = (0 until 64).filterTo(HashSet()) { sq ->
-        (sq * 9 until sq * 9 + 9).count { i ->
-            abs((a[i] shr 16 and 255) - (b[i] shr 16 and 255)) + abs((a[i] shr 8 and 255) - (b[i] shr 8 and 255)) + abs((a[i] and 255) - (b[i] and 255)) > 60
-        } >= 2
     }
 
     companion object {

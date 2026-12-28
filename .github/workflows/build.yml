@@ -65,3 +65,22 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "emulator-${{ matrix.api }}", path: out, retention-days: 7 }
+      - name: Contact sheet
+        if: always()
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 scripts/contact-sheet.py out
+
+  # The app without any API key, not signed yet.
+  publish:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          gh release delete build --yes --cleanup-tag 2>/dev/null || true
+          gh release create build --prerelease --target "$GITHUB_SHA" --title "Build brut" --notes "Dernier build automatique, non signé. Pour installer, prends la dernière version." apk/release/app-release-unsigned.apk

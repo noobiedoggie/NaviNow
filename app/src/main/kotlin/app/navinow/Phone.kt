@@ -6,6 +6,7 @@ import android.app.SearchManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -44,10 +45,13 @@ class Phone(private val service: AccessibilityService) : Device {
         val size = screen()
         val (app, nodes) = withContext(Dispatchers.Default) { read(size) }
         val bmp = shot.await()
-        val pixels = bmp?.let { b -> Pixels(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }) }
         val jpeg = bmp?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 62, it) }.toByteArray() }
-        Screen(app, size.width(), size.height(), nodes, jpeg, pixels)
+        Screen(app, size.width(), size.height(), nodes, jpeg, bmp?.let(::pixels))
     }
+
+    override suspend fun look(): Pixels? = withContext(Dispatchers.Default) { capture()?.let(::shrink)?.let(::pixels) }
+
+    private fun pixels(b: Bitmap) = Pixels(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }, screen().width().toFloat() / b.width)
 
     private fun shrink(b: Bitmap): Bitmap {
         val w = 720
@@ -272,6 +276,7 @@ class Phone(private val service: AccessibilityService) : Device {
         val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClassName(app.activityInfo.packageName, app.activityInfo.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        coming = app.activityInfo.packageName
         return if (go(launch)) app.loadLabel(pm).toString() else null
     }
 
@@ -290,13 +295,19 @@ class Phone(private val service: AccessibilityService) : Device {
         val full = if ("://" in url) url else "https://$url"
         val uri = Uri.parse(full)
         if (uri.scheme != "https" && uri.scheme != "http") return false
-        return go(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) ||
+        val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        coming = service.packageManager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" }
+        return go(view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) ||
             go(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, full).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun go(i: Intent): Boolean = runCatching { lastEvent = System.currentTimeMillis(); service.startActivity(i) }.onFailure { Log.w(Ear.TAG, "launch: ${it.message}") }.isSuccess
 
+    /** The app being launched. Its first screen can take a while to show up. */
+    @Volatile private var coming: String? = null
+
     override suspend fun settle(maxMs: Long) {
+        coming?.let { app -> withTimeoutOrNull(5000) { while (service.rootInActiveWindow?.packageName != app) delay(60) }; coming = null }
         val start = System.currentTimeMillis()
         delay(160)
         while (System.currentTimeMillis() - start < maxMs) {

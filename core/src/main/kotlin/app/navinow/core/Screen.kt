@@ -17,7 +17,8 @@ data class Node(
     val cy get() = (top + bottom) / 2
 }
 
-class Pixels(val width: Int, val height: Int, val argb: IntArray)
+/** [zoom]: screen pixels per pixel. */
+class Pixels(val width: Int, val height: Int, val argb: IntArray, val zoom: Float = 1f)
 
 /** What Navi sees at one instant. [jpeg] is a downscaled capture, null when the app forbids captures. */
 class Screen(
@@ -61,6 +62,8 @@ class Screen(
 /** The phone, reduced to what the agent needs. Coordinates are pixels. */
 interface Device {
     suspend fun observe(): Screen
+    /** Only the picture, faster. */
+    suspend fun look(): Pixels? = observe().pixels
     suspend fun tap(x: Int, y: Int): Boolean
     suspend fun longPress(x: Int, y: Int): Boolean
     suspend fun drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long): Boolean
