@@ -295,7 +295,8 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
                 val idle = now - lastActive
                 if (Navi.muted.value) {
                     // Nothing can be heard, so nothing is missing. The line is kept a while, then only the square stays.
-                    if (voice != null && !speaker.speaking && question == null && idle > (if (!ear.streaming) 2500 else if (waiting) 12_000 else if (busy) 5000 else 25_000)) close()
+                    if (leaving && idle > 500 && !speaker.speaking) { parked = 0; close() }
+                    else if (voice != null && !speaker.speaking && question == null && idle > (if (!ear.streaming) 2500 else if (waiting) 12_000 else if (busy) 5000 else 25_000)) close()
                 } else if (voice != null && !speaker.speaking) {
                     if (leaving && idle > 500) close()
                     // Heard but not understood, or taken for someone else, or no line at all: never leave without a word.
