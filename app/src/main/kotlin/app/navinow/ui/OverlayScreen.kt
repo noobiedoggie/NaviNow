@@ -119,7 +119,7 @@ private fun Bubble(phase: Phase, shown: Boolean, pos: () -> Offset) {
                 p.placeWithLayer(at) { alpha = seen.coerceIn(0f, 1f); val k = .72f + .28f * seen; scaleX = k; scaleY = k; transformOrigin = origin }
             }
         }
-            .glass(behind, RoundedCornerShape(if (small) 16.dp else 22.dp), Color.White.copy(if (photo == null) .72f else .5f), blur = 8.dp, bend = 14.dp)
+            .glass(behind, RoundedCornerShape(if (small) 16.dp else 22.dp), Color.White.copy(if (photo == null) .82f else .78f), blur = 8.dp, bend = 14.dp)
             .animateContentSize(spring(dampingRatio = .8f, stiffness = 420f))
             .padding(horizontal = if (small) 13.dp else 17.dp, vertical = if (small) 7.dp else 12.dp),
     ) {
