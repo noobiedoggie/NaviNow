@@ -8,9 +8,9 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 - **Il t'entend** : le mot de réveil est reconnu sur le téléphone, sans rien envoyer.
 - **Il parle** : la conversation passe par Gemini Live, en temps réel.
-- **Il agit** : il regarde l'écran, touche, écrit, fait défiler, ouvre des applis et des sites.
+- **Il agit** : il regarde l'écran, touche, écrit, fait défiler, ouvre des applis et des sites. Tu vois sa souris aller et cliquer.
 - **Il joue** : aux échecs contre un bot, il mène la partie seul, sur le téléphone.
-- **Il flotte** : fais glisser le carré où tu veux, l'eau suit. Touche-le pour tout arrêter.
+- **Il flotte** : le carré reste où tu le poses. Déplace-le, l'eau suit. Touche-le pour tout arrêter.
 
 ## Installer
 

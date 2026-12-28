@@ -7,6 +7,8 @@ data class Outcome(val success: Boolean, val summary: String)
 interface AgentListener {
     /** Short label for the action about to run, and the point it targets (pixels) if any. */
     suspend fun onAction(label: String, x: Int?, y: Int?) {}
+    /** The finger, now where the last action was announced, drags to a point. */
+    fun onDrag(x: Int, y: Int, ms: Int) {}
     suspend fun ask(question: String): String
     /** Corrections spoken by the user since the last step. */
     fun corrections(): List<String> = emptyList()
@@ -103,24 +105,22 @@ class Agent(
                 ok(device.type(c.args["text"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "", c.bool("submit") ?: false, node))
             }
             "scroll" -> {
-                listener.onAction(label, null, null)
                 val l = node?.left ?: 0; val r = node?.right ?: s.width
                 val t = node?.top ?: 0; val b = node?.bottom ?: s.height
                 val cx = (l + r) / 2; val cy = (t + b) / 2
                 val dx = (r - l) * 32 / 100; val dy = (b - t) * 28 / 100
-                ok(when (c.str("direction")) {
-                    "up" -> device.drag(cx, cy - dy, cx, cy + dy, 260)
-                    "left" -> device.drag(cx - dx, cy, cx + dx, cy, 260)
-                    "right" -> device.drag(cx + dx, cy, cx - dx, cy, 260)
-                    else -> device.drag(cx, cy + dy, cx, cy - dy, 260)
-                })
+                drag(label, when (c.str("direction")) {
+                    "up" -> listOf(cx, cy - dy, cx, cy + dy)
+                    "left" -> listOf(cx - dx, cy, cx + dx, cy)
+                    "right" -> listOf(cx + dx, cy, cx - dx, cy)
+                    else -> listOf(cx, cy + dy, cx, cy - dy)
+                }, 260)
             }
             "drag" -> {
                 val p = listOf("x1", "y1", "x2", "y2").map { c.int(it) ?: return "missing $it" }
                 val (x1, x2) = listOf(p[0], p[2]).map { it.coerceIn(0, 1000) * (s.width - 1) / 1000 }
                 val (y1, y2) = listOf(p[1], p[3]).map { it.coerceIn(0, 1000) * (s.height - 1) / 1000 }
-                listener.onAction(label, x1, y1)
-                ok(device.drag(x1, y1, x2, y2, 420))
+                drag(label, listOf(x1, y1, x2, y2), 420)
             }
             "press" -> { listener.onAction(label, null, null); ok(device.press(c.str("key") ?: "back")) }
             "open_app" -> { listener.onAction(label, null, null); device.openApp(c.str("name") ?: "")?.let { OK } ?: "app not installed" }
@@ -129,6 +129,12 @@ class Agent(
             "play_chess" -> match.play(c.str("fen"))
             else -> "unknown action"
         }
+    }
+
+    private suspend fun drag(label: String, p: List<Int>, ms: Int): String {
+        listener.onAction(label, p[0], p[1])
+        listener.onDrag(p[2], p[3], ms)
+        return if (device.drag(p[0], p[1], p[2], p[3], ms.toLong())) OK else "failed"
     }
 
     companion object {

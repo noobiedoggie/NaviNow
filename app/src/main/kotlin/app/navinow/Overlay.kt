@@ -32,7 +32,6 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
     private var view: ComposeView? = null
     private var handle: Handle? = null
     private var leaving: Job? = null
-    private var follow: Job? = null
     private var open = false
 
     private class Owner : LifecycleOwner, SavedStateRegistryOwner {
@@ -47,7 +46,6 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
     fun show() {
         leaving?.cancel(); leaving = null
         if (view != null) return
-        dock.follow(Navi.phase.value)
         val o = Owner().also { it.up() }
         val v = ComposeView(service).apply {
             setViewTreeLifecycleOwner(o)
@@ -60,7 +58,6 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
         wm.addView(h, spot())
         owner = o; view = v; handle = h
         dock.moved = ::place
-        follow = scope.launch { Navi.phase.collect(dock::follow) }
     }
 
     fun hide() {
@@ -70,7 +67,6 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
             delay(420)
             view?.let { runCatching { wm.removeViewImmediate(it) } }
             handle?.let { runCatching { wm.removeViewImmediate(it) } }
-            follow?.cancel()
             dock.moved = {}
             owner?.down()
             view = null; handle = null; owner = null; leaving = null

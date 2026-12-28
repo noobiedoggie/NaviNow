@@ -33,7 +33,10 @@ read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' 
 adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & sleep .75; shot 7b-dragging; wait; shot 7c-dropped; sleep 1; shot 7d-moved
 hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-agent-view.jpg
 hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
-hook overlay "ACTING||Lance la partie" "shown"; sleep .4; shot 9-acting; sleep 1; shot 9b-acting
+hook overlay "ACTING||Lance la partie" "shown"; sleep .4; shot 9-acting
+# The mouse goes and clicks; the square stays where the finger left it.
+hook mouse "$((W*8/10)),$((H*3/10))" "there"; shot 9b-mouse
+adb shell "am broadcast -n $P/.TestHooks --es do mouse --es arg $((W/4)),$((H*8/10))" > /dev/null & shot 9c-gliding; wait $!; sleep 1; shot 9d-there
 hook overlay "ASLEEP||" "shown"; sleep 1
 
 # A whole conversation with a stand-in for Google: heard, done on screen although Helium is saturated, told, back to sleep.

@@ -6,28 +6,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 
-/** Where Navi's square sits on screen: the finger moves it, the interface draws it. Pixels, from its centre. */
+/** Where Navi's square sits on screen: only the finger moves it, the interface draws it. Pixels, from its centre. */
 class Dock(private val density: Float, private val top: Int, private val vault: Vault, size: IntSize) {
     var at by mutableStateOf(Offset.Zero); private set
     var held by mutableStateOf(false); private set
     var moved: () -> Unit = {}
     private var screen = size
-    private var small = false
     private var fling = Offset.Zero
 
-    val side get() = (if (small) SMALL else BIG) * density
+    val side = SIDE * density
 
-    /** Navi shrinks while it works, to hide less of the screen. */
-    fun follow(phase: Phase) {
-        if (phase != Phase.ASLEEP && phase != Phase.OFF) small = phase == Phase.ACTING
-        rest()
-    }
+    init { rest() }
 
     fun resize(size: IntSize) { if (size != screen) { screen = size; rest() } }
 
     private fun rest() {
         if (held) return
-        val (x, y) = vault.spot ?: if (small) 1f to .2f else .5f to 0f
+        val (x, y) = vault.spot ?: (.5f to 0f)
         at = inside(Offset(x * screen.width, y * screen.height))
         moved()
     }
@@ -53,5 +48,5 @@ class Dock(private val density: Float, private val top: Int, private val vault: 
         return Offset(o.x.coerceIn(m, maxOf(m, screen.width - m)), o.y.coerceIn(top + m, maxOf(top + m, screen.height - m - 14 * density)))
     }
 
-    companion object { const val BIG = 88; const val SMALL = 56 }
+    companion object { const val SIDE = 72 }
 }

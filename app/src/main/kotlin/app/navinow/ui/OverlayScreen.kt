@@ -1,5 +1,6 @@
 package app.navinow.ui
 
+import android.os.Build
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -12,7 +13,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -46,12 +46,11 @@ fun OverlayScreen(dock: Dock) {
     var born by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { born = true }
     val shown = born && phase != Phase.ASLEEP && phase != Phase.OFF
-    val side by animateDpAsState((if (phase == Phase.ACTING) Dock.SMALL else Dock.BIG).dp, spring(dampingRatio = .7f, stiffness = 260f), label = "side")
     Box(Modifier.fillMaxSize().onSizeChanged(dock::resize)) {
         Glow(phase, shown, clock)
-        Drop(pos::value)
-        Bubble(phase, shown, side, pos::value)
-        Square(phase, shown, dock, side, clock, pos::value)
+        Bubble(phase, shown, pos::value)
+        Square(phase, shown, dock, clock, pos::value)
+        Mouse(shown, pos::value)
     }
 }
 
@@ -69,7 +68,7 @@ private fun rememberBehind(at: () -> IntOffset): Backdrop {
 
 /** The square. It goes where the finger takes it, and its water feels every move. */
 @Composable
-private fun Square(phase: Phase, shown: Boolean, dock: Dock, side: Dp, clock: FloatState, pos: () -> Offset) {
+private fun Square(phase: Phase, shown: Boolean, dock: Dock, clock: FloatState, pos: () -> Offset) {
     val grow by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = if (shown) .56f else 1f, stiffness = if (shown) 280f else 700f), label = "grow")
     val lift by animateFloatAsState(if (dock.held) 1.1f else 1f, spring(dampingRatio = .5f, stiffness = 420f), label = "lift")
     val level by Navi.level.collectAsState()
@@ -91,7 +90,7 @@ private fun Square(phase: Phase, shown: Boolean, dock: Dock, side: Dp, clock: Fl
 
 /** What Navi hears, says or does, on a drop of glass next to the square. */
 @Composable
-private fun Bubble(phase: Phase, shown: Boolean, side: Dp, pos: () -> Offset) {
+private fun Bubble(phase: Phase, shown: Boolean, pos: () -> Offset) {
     val heard by Navi.heard.collectAsState()
     val said by Navi.said.collectAsState()
     val action by Navi.action.collectAsState()
@@ -157,35 +156,47 @@ private fun DrawScope.edge(c: Color, alpha: Float, inner: Offset, at: Offset, bo
     drawRect(Brush.linearGradient(0f to c.copy(k), .35f to c.copy(k * .42f), 1f to Color.Transparent, start = border, end = inner), at, box)
 }
 
-/** A drop leaves the square for each target; a ripple marks the touch. */
+/** The mouse. It comes out of the square, glides to each target, clicks, and waits there for the next one. */
 @Composable
-private fun Drop(pos: () -> Offset) {
+private fun Mouse(shown: Boolean, home: () -> Offset) {
     val target by Navi.target.collectAsState()
-    val at = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val ripple = remember { Animatable(1f) }
+    val pointer = remember { Pointer() }
+    val way = remember { Animatable(1f) }
+    val press = remember { Animatable(0f) }
     val seen = remember { Animatable(0f) }
-    LaunchedEffect(target?.n) {
-        val g = target
-        if (g == null) { seen.animateTo(0f, tween(160)); return@LaunchedEffect }
-        if (seen.value < .05f) at.snapTo(pos())
-        launch { seen.animateTo(1f, tween(70)) }
-        launch { at.animateTo(Offset(g.x.toFloat(), g.y.toFloat()), spring(dampingRatio = .9f, stiffness = 1100f)) }
-        delay(120)
-        launch { ripple.snapTo(0f); ripple.animateTo(1f, tween(460, easing = LinearOutSlowInEasing)) }
-        delay(160)
-        seen.animateTo(0f, tween(180))
+    val ripple = remember { Animatable(1f) }
+    var from by remember { mutableStateOf(Offset.Zero) }
+    var to by remember { mutableStateOf(Offset.Zero) }
+    var pull by remember { mutableStateOf(false) }
+    LaunchedEffect(target?.n, shown) {
+        val g = target.takeIf { shown }
+        if (g == null) { seen.animateTo(0f, tween(200)); return@LaunchedEffect }
+        val here = if (seen.value < .05f) home() else pointer.along(from, to, way.value, !pull)
+        way.snapTo(0f)
+        from = here; to = Offset(g.x.toFloat(), g.y.toFloat()); pull = g.pull
+        launch { seen.animateTo(1f, tween(120)) }
+        if (g.pull) {
+            launch { press.animateTo(1f, tween(60)) }
+            way.animateTo(1f, tween(g.ms, easing = LinearEasing))
+        } else {
+            launch { press.animateTo(0f, tween(60)) }
+            way.animateTo(1f, tween(g.ms, easing = Glide))
+            launch { ripple.snapTo(0f); ripple.animateTo(1f, tween(480, easing = LinearOutSlowInEasing)) }
+            press.animateTo(1f, tween(70))
+        }
+        press.animateTo(0f, spring(dampingRatio = .42f, stiffness = 520f))
+        // Before Android 14, what is drawn here also shows on the pictures the model gets.
+        if (Build.VERSION.SDK_INT < 34) { delay(120); seen.animateTo(0f, tween(160)) }
     }
     Canvas(Modifier.fillMaxSize()) {
-        val r = ripple.value
-        if (r < 1f) {
-            drawCircle(Ink.Sky.copy(.6f * (1 - r)), 38.dp.toPx() * (.2f + .8f * r), at.value, style = Stroke(3.dp.toPx() * (1 - r) + 1f))
-            drawCircle(Ink.Cyan.copy(.4f * (1 - r)), 24.dp.toPx() * r, at.value)
-        }
-        val s = seen.value
-        if (s > .01f) {
-            val d = 9.dp.toPx() * (.5f + .5f * s)
-            drawCircle(Color.White.copy(.95f * s), d + 3.dp.toPx(), at.value)
-            drawCircle(Brush.linearGradient(listOf(Ink.Cyan, Ink.Sky, Ink.Blue), at.value - Offset(d, d), at.value + Offset(d, d)), d, at.value, alpha = s)
+        val u = way.value
+        val at = pointer.along(from, to, u, !pull)
+        with(pointer) {
+            click(to, ripple.value)
+            arrow(at, seen.value, press.value, if (pull) 0f else Pointer.lean((to.x - from.x) / density, u))
         }
     }
 }
+
+private val side = Dock.SIDE.dp
+private val Glide = CubicBezierEasing(.4f, 0f, .12f, 1f)

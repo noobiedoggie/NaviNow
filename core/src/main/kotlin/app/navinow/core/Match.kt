@@ -111,7 +111,7 @@ internal class Match(private val device: Device, private val listener: AgentList
                 delay(110)
                 listener.onAction("", bx, by)
                 if (!device.tap(bx, by)) return "failed"
-            } else device.drag(ax, ay, bx, by, 380)
+            } else { listener.onDrag(bx, by, 380); device.drag(ax, ay, bx, by, 380) }
             // The queen is offered on the arrival square.
             if (Chess.promo(m) != 0) { delay(500); device.tap(bx, by) }
             if (attempt == 0) c.play(m)

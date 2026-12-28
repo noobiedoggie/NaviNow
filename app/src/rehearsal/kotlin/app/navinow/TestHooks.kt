@@ -69,8 +69,8 @@ class TestHooks : BroadcastReceiver() {
                     }
                 }
                 val hands = object : AgentListener {
-                    var n = 0
-                    override suspend fun onAction(label: String, x: Int?, y: Int?) { Log.i("NaviTest", "action $label $x,$y"); Navi.action.value = label; if (x != null && y != null) { Navi.target.value = Target(x, y, ++n); delay(110) } }
+                    override suspend fun onAction(label: String, x: Int?, y: Int?) { Log.i("NaviTest", "action $label $x,$y"); Navi.action.value = label; if (x != null && y != null) Navi.point(x, y) }
+                    override fun onDrag(x: Int, y: Int, ms: Int) = Navi.pull(x, y, ms)
                     override suspend fun ask(question: String) = "oui"
                 }
                 val t = System.currentTimeMillis()
@@ -78,12 +78,13 @@ class TestHooks : BroadcastReceiver() {
                 s.watch(false)
                 "$out in ${System.currentTimeMillis() - t} ms"
             }
+            "mouse" -> { val (x, y) = arg.split(",").map { it.toInt() }; Navi.point(x, y); "there" }
             "overlay" -> {
                 val (p, heard, act) = arg.split("|")
                 Navi.behind.value = s!!.phone.display()
                 val o = overlay ?: Overlay(s, Vault(c)) {}.also { o -> s.phone.around = o::under }.also { overlay = it }
                 Navi.phase.value = Phase.valueOf(p); Navi.heard.value = heard; Navi.said.value = heard; Navi.action.value = act; Navi.level.value = .55f
-                if (p == "ASLEEP") o.hide() else o.show()
+                if (p == "ASLEEP") { o.hide(); Navi.target.value = null } else o.show()
                 "shown"
             }
             // A whole conversation with scripts/fake-google.py: heard, understood, done on screen, told, back to sleep.

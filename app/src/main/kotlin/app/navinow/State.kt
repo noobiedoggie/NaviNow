@@ -1,12 +1,15 @@
 package app.navinow
 
 import android.graphics.Bitmap
+import android.content.res.Resources
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.hypot
 
 enum class Phase { OFF, ASLEEP, LISTENING, THINKING, SPEAKING, ACTING }
 
-/** Where the boat should sail on screen, in pixels. [n] changes on every tap so the ripple replays. */
-data class Target(val x: Int, val y: Int, val n: Int)
+/** Where the mouse goes on screen, in pixels, and how long it takes. [n] changes every time; [pull] when the button is held down. */
+data class Target(val x: Int, val y: Int, val n: Int, val ms: Int, val pull: Boolean = false)
 
 /** Everything the interface shows, written by the service and read by the app and the overlay. */
 object Navi {
@@ -18,6 +21,19 @@ object Navi {
     val action = MutableStateFlow("")
     val level = MutableStateFlow(0f)
     val target = MutableStateFlow<Target?>(null)
+    private var moves = 0
+
+    /** Sends the mouse to a point and returns when it is there: longer when far, never long. */
+    suspend fun point(x: Int, y: Int) {
+        val far = target.value?.let { hypot((x - it.x).toFloat(), (y - it.y).toFloat()) / Resources.getSystem().displayMetrics.density } ?: 500f
+        val ms = (110 + far * .24f).toInt().coerceAtMost(250)
+        target.value = Target(x, y, ++moves, ms)
+        delay(ms.toLong())
+    }
+
+    /** The mouse follows a finger that drags. */
+    fun pull(x: Int, y: Int, ms: Int) { target.value = Target(x, y, ++moves, ms, pull = true) }
+
     /** What was on screen when Navi woke up: the glass refracts it. */
     val behind = MutableStateFlow<Bitmap?>(null)
 }

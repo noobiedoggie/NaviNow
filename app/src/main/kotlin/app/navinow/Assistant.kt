@@ -49,7 +49,6 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private var goal = ""
     private var question: CompletableDeferred<String>? = null
     private val corrections = ConcurrentLinkedQueue<String>()
-    private var taps = 0
 
     private val brain = Router(listOf(
         RestBrain({ vault.key().orEmpty() }, Gemini.HELIUM, "LOW"),
@@ -296,11 +295,10 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private val hands = object : AgentListener {
         override suspend fun onAction(label: String, x: Int?, y: Int?) {
             if (label.isNotBlank()) Navi.action.value = label
-            if (x != null && y != null) {
-                Navi.target.value = Target(x, y, ++taps)
-                delay(110) // the drop reaches its target
-            }
+            if (x != null && y != null) Navi.point(x, y)
         }
+
+        override fun onDrag(x: Int, y: Int, ms: Int) = Navi.pull(x, y, ms)
 
         override suspend fun ask(question: String): String = withContext(Dispatchers.Main) {
             val answer = CompletableDeferred<String>()
