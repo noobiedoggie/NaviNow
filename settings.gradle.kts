@@ -1,14 +1,9 @@
 pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
-    plugins {
-        kotlin("jvm") version "2.2.21"
-        kotlin("android") version "2.2.21"
-        kotlin("plugin.compose") version "2.2.21"
-        id("com.android.application") version "8.13.0"
-    }
 }
 dependencyResolutionManagement {
-    repositories { google(); mavenCentral() }
+    // Google's mirror of Maven Central comes first: Central itself often throttles build servers.
+    repositories { google(); maven("https://maven-central.storage-download.googleapis.com/maven2/"); mavenCentral() }
 }
 rootProject.name = "NaviNow"
 include(":core")

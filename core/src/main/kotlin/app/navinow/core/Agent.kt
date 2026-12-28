@@ -25,6 +25,7 @@ class Agent(
 ) {
     private val log = ArrayList<String>()
     private val notes = LinkedHashSet<String>()
+    private var lastReply = emptySet<Int>()
 
     suspend fun run(goal: String): Outcome {
         var misses = 0
@@ -57,7 +58,7 @@ class Agent(
                 }
                 val result = act(c, screen)
                 log += "${c.name}${brief(c, screen)} → $result"
-                if (result != OK) break
+                if (!result.startsWith(OK)) break
                 device.settle(if (i == calls.lastIndex) 2500 else 700)
             }
         }
@@ -146,22 +147,35 @@ class Agent(
         listener.onAction("", bx.up(), by.up())
         if (!device.tap(bx.up(), by.up())) return "failed"
 
-        // Let our move land, then wait until the board has been still for a moment: the opponent has replied.
-        delay(500)
+        // Wait for our move to land, then for the opponent's: it shows as a change on other squares.
+        delay(350)
         val before = sample(px, board)
+        val own = own(c.str("from")!!.trim().lowercase(), c.str("to")!!.trim().lowercase(), white)
         var prev = before
-        var moved = false
+        var mine: IntArray? = null
         var quiet = 0
-        for (i in 0 until 14) {
+        for (i in 0 until 16) {
             val cur = device.observe().pixels?.let { sample(it, board) } ?: break
-            if (diff(cur, before)) moved = true
-            quiet = if (diff(cur, prev)) 0 else quiet + 1
+            quiet = if (changed(prev, cur).isEmpty()) quiet + 1 else 0
             prev = cur
-            if (moved && quiet >= 3) break
-            if (!moved && quiet >= 3) return "the board did not change, the move was refused"
-            delay(250)
+            val all = changed(before, cur)
+            if (all.isEmpty()) { if (quiet >= 3) return "the board did not change, the move was refused" }
+            else if (quiet >= 1) {
+                val settled = mine ?: cur.also { mine = it }
+                val reply = (all - own - lastReply).ifEmpty { changed(settled, cur) }
+                if (reply.isNotEmpty()) { lastReply = reply; return "$OK, the opponent has replied, it is your turn" }
+            }
+            delay(200)
         }
-        return OK
+        return "$OK, the opponent has not replied yet"
+    }
+
+    /** Squares (0 is top left) that our own move may touch, castling and en passant included. */
+    private fun own(from: String, to: String, white: Boolean): Set<Int> {
+        fun at(f: Char, r: Char) = ((r - '1').let { if (white) 7 - it else it }) * 8 + (f - 'a').let { if (white) it else 7 - it }
+        val out = hashSetOf(at(from[0], from[1]), at(to[0], to[1]), at(to[0], from[1]))
+        if (from in listOf("e1", "e8") && from[1] == to[1] && to[0] in "cg") for (f in if (to[0] == 'g') "efgh" else "abcde") out += at(f, from[1])
+        return out
     }
 
     private fun sample(p: Pixels, b: Board): IntArray = IntArray(64 * 9) { i ->
@@ -171,13 +185,11 @@ class Agent(
         p.argb[y * p.width + x]
     }
 
-    private fun diff(a: IntArray, b: IntArray): Boolean {
-        var n = 0
-        for (i in a.indices) {
-            val d = abs((a[i] shr 16 and 255) - (b[i] shr 16 and 255)) + abs((a[i] shr 8 and 255) - (b[i] shr 8 and 255)) + abs((a[i] and 255) - (b[i] and 255))
-            if (d > 60) n++
-        }
-        return n >= 4
+    /** Squares whose centre no longer looks the same. */
+    private fun changed(a: IntArray, b: IntArray): Set<Int> = (0 until 64).filterTo(HashSet()) { sq ->
+        (sq * 9 until sq * 9 + 9).count { i ->
+            abs((a[i] shr 16 and 255) - (b[i] shr 16 and 255)) + abs((a[i] shr 8 and 255) - (b[i] shr 8 and 255)) + abs((a[i] and 255) - (b[i] and 255)) > 60
+        } >= 2
     }
 
     companion object {

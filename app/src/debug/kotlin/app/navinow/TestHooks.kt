@@ -41,7 +41,7 @@ class TestHooks : BroadcastReceiver() {
                 sp.release()
                 "$out load=${"%.3f".format((System.nanoTime() - t) / 1e6 / ms)}"
             }
-            "see" -> { s!!.watch(true); val x = s.phone.observe(); "app=${x.app} nodes=${x.nodes.size} jpeg=${x.jpeg?.size} px=${x.pixels?.width}x${x.pixels?.height}\n${x.describe()}" }
+            "see" -> { s!!.watch(true); val x = s.phone.observe(); x.jpeg?.let { File(c.getExternalFilesDir(null), "see.jpg").writeBytes(it) }; "app=${x.app} nodes=${x.nodes.size} jpeg=${x.jpeg?.size} px=${x.pixels?.width}x${x.pixels?.height}\n${x.describe()}" }
             // A scripted brain drives the real agent on the real screen: "open_app|Settings;tap|Network;done|"
             "script" -> {
                 s!!.watch(true)
@@ -76,8 +76,8 @@ class TestHooks : BroadcastReceiver() {
             }
             "overlay" -> {
                 val (p, heard, act) = arg.split("|")
-                Navi.behind.value = s!!.phone.capture()
-                val o = overlay ?: Overlay(s) {}.also { overlay = it }
+                Navi.behind.value = s!!.phone.display()
+                val o = overlay ?: Overlay(s, Vault(c)) {}.also { o -> s.phone.around = o::under }.also { overlay = it }
                 Navi.phase.value = Phase.valueOf(p); Navi.heard.value = heard; Navi.said.value = heard; Navi.action.value = act; Navi.level.value = .55f
                 if (p == "ASLEEP") o.hide() else o.show()
                 "shown"

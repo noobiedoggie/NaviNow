@@ -27,6 +27,10 @@ hook see "" "nodes=[1-9][0-9]*.* jpeg=[1-9]"
 hook script "open_app|Settings;tap|Search;type_text|wifi;done|" "Outcome\(success=true" 60; sleep 1; shot 6-typed
 hook see "" "wifi"
 hook overlay "LISTENING||" "shown"; sleep 2; shot 7-listening
+# Drag the square with a finger: it must follow, and its water must move.
+read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
+adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & sleep .75; shot 7-dragging; wait; shot 7-dropped; sleep 1; shot 7-moved
+hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-agent-view.jpg
 hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
 hook overlay "ACTING||Lance la partie" "shown"; sleep 2; shot 9-acting
 hook overlay "ASLEEP||" "shown"; sleep 1

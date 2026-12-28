@@ -22,6 +22,11 @@ class Vault(private val context: Context) {
         get() = prefs.getString("voice", null) ?: VOICES.first().first
         set(v) = prefs.edit().putString("voice", v).apply()
 
+    /** Where the user left the square, as fractions of the screen. */
+    var spot: Pair<Float, Float>?
+        get() = if (prefs.contains("spotX")) prefs.getFloat("spotX", 0f) to prefs.getFloat("spotY", 0f) else null
+        set(v) = prefs.edit().putFloat("spotX", v?.first ?: 0f).putFloat("spotY", v?.second ?: 0f).apply()
+
     /** Setup pages that expose no readable state (Xiaomi): remembered once opened. */
     fun visited(step: String) = prefs.getBoolean("step_$step", false)
     fun visit(step: String) = prefs.edit().putBoolean("step_$step", true).apply()

@@ -10,6 +10,7 @@ import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,7 +27,9 @@ import app.navinow.core.Screen
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 import java.text.Normalizer
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
+import kotlin.math.abs
 
 /** The real phone, driven through the accessibility service. */
 class Phone(private val service: AccessibilityService) : Device {
@@ -38,7 +41,7 @@ class Phone(private val service: AccessibilityService) : Device {
 
     override suspend fun observe(): Screen = coroutineScope {
         val shot = async(Dispatchers.Default) { capture()?.let(::shrink) }
-        val size = service.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+        val size = screen()
         val (app, nodes) = withContext(Dispatchers.Default) { read(size) }
         val bmp = shot.await()
         val pixels = bmp?.let { b -> Pixels(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }) }
@@ -53,8 +56,20 @@ class Phone(private val service: AccessibilityService) : Device {
         return s
     }
 
-    /** A software copy of the screen, or null when the app forbids it. */
+    /** What the agent looks at: the app alone when Android can give it, so that Navi's own square never hides a thing. */
     suspend fun capture(): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 34) front()?.let { w ->
+            val size = screen()
+            shoot { run, back -> service.takeScreenshotOfWindow(w, run, back) }
+                ?.takeIf { abs(it.width * size.height() - it.height * size.width()) < it.width * size.height() / 50 }?.let { return it }
+        }
+        return display()
+    }
+
+    /** The whole screen, or null when the app forbids it. */
+    suspend fun display(): Bitmap? = shoot { run, back -> service.takeScreenshot(Display.DEFAULT_DISPLAY, run, back) }
+
+    private suspend fun shoot(take: (Executor, AccessibilityService.TakeScreenshotCallback) -> Unit): Bitmap? {
         repeat(3) {
             // Android refuses captures closer than a third of a second.
             val rest = lastShot + 340 - System.currentTimeMillis()
@@ -62,7 +77,7 @@ class Phone(private val service: AccessibilityService) : Device {
             lastShot = System.currentTimeMillis()
             val r = withTimeoutOrNull(2000) {
                 suspendCancellableCoroutine<Any?> { c ->
-                    service.takeScreenshot(Display.DEFAULT_DISPLAY, Dispatchers.Default.asExecutor(), object : AccessibilityService.TakeScreenshotCallback {
+                    take(Dispatchers.Default.asExecutor(), object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(s: AccessibilityService.ScreenshotResult) {
                             val bmp = s.hardwareBuffer.use { hb -> Bitmap.wrapHardwareBuffer(hb, s.colorSpace)?.let { hw -> hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() } } }
                             if (c.isActive) c.resume(bmp)
@@ -78,6 +93,19 @@ class Phone(private val service: AccessibilityService) : Device {
             }
         }
         return null
+    }
+
+    private fun screen(): Rect = service.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
+
+    /** The app filling the screen, unless a dialog or the notification shade covers it. */
+    private fun front(): Int? {
+        val size = screen(); val r = Rect()
+        val top = service.windows.sortedByDescending { it.layer }.firstOrNull { w ->
+            w.getBoundsInScreen(r)
+            w.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && w.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                (w.type != AccessibilityWindowInfo.TYPE_SYSTEM || r.height() > size.height() / 3)
+        } ?: return null
+        return top.id.takeIf { top.type == AccessibilityWindowInfo.TYPE_APPLICATION && r == size }
     }
 
     private fun read(size: Rect): Pair<String, List<Node>> {
@@ -173,7 +201,15 @@ class Phone(private val service: AccessibilityService) : Device {
     override suspend fun drag(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long) =
         gesture(Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }, ms)
 
+    /** Wraps each gesture so that Navi's own square never stands in its way. */
+    @Volatile var around: (suspend (Rect, suspend () -> Boolean) -> Boolean)? = null
+
     private suspend fun gesture(path: Path, ms: Long): Boolean {
+        val area = RectF().also { path.computeBounds(it, true) }.let { Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) }
+        return around?.invoke(area) { send(path, ms) } ?: send(path, ms)
+    }
+
+    private suspend fun send(path: Path, ms: Long): Boolean {
         lastEvent = System.currentTimeMillis()
         return withTimeoutOrNull(ms + 2000) {
             suspendCancellableCoroutine { c ->

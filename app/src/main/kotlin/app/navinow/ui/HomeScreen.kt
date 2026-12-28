@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,11 +14,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,12 +59,31 @@ fun HomeScreen(
             val awake by animateFloatAsState(if (live || step != null) 1f else .82f, spring(dampingRatio = .6f, stiffness = 200f), label = "awake")
             var pressed by remember { mutableStateOf(false) }
             val push by animateFloatAsState(if (pressed) .94f else 1f, spring(dampingRatio = .4f, stiffness = 500f), label = "push")
+            // The square can be thrown around: it springs back, the water takes longer to calm down.
+            val pull = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+            val slosh = remember { Slosh().apply { water.launch() } }
+            val scope = rememberCoroutineScope()
+            val density = LocalDensity.current.density
             Mark(
-                Modifier.size(236.dp)
+                Modifier.size(208.dp)
+                    .offset { pull.value.round() }
                     .graphicsLayer { val k = awake * push; scaleX = k; scaleY = k; alpha = .55f + .45f * ((awake - .82f) / .18f).coerceIn(0f, 1f) }
+                    .drawBehind {
+                        val r = size.width * (.78f + .06f * level.value); val c = center + Offset(0f, size.height * .06f)
+                        drawCircle(Brush.radialGradient(0f to Ink.Sky.copy(.5f), .55f to Ink.Cyan.copy(.24f), 1f to Color.Transparent, center = c, radius = r), r, c)
+                    }
                     .semantics { role = Role.Button; contentDescription = "Parler à Navi"; onClick { onWake(); true } }
+                    .pointerInput(Unit) {
+                        fun back() { scope.launch { pull.animateTo(Offset.Zero, spring(dampingRatio = .46f, stiffness = 130f)) } }
+                        detectDragGestures(onDragEnd = ::back, onDragCancel = ::back) { e, d ->
+                            e.consume()
+                            // The further it goes, the harder it pulls back.
+                            val far = 1f / (1f + pull.value.getDistance() / (190 * density))
+                            scope.launch { pull.snapTo(pull.value + d * far) }
+                        }
+                    }
                     .pointerInput(live) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { if (live) onWake() }) },
-                clock, { level.value }, halo = true,
+                clock, slosh, { pull.value / density }, { level.value },
             )
             Spacer(Modifier.height(44.dp))
             AnimatedContent(

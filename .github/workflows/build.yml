@@ -25,7 +25,15 @@ jobs:
           done
           cmp tokens.txt "$GITHUB_WORKSPACE/app/src/main/assets/kws/tokens.txt" && echo "identical"
       - name: Build and unit tests
-        run: ./gradlew :core:test :app:assembleDebug :app:assembleRelease --console=plain
+        shell: bash
+        run: |
+          # Maven Central sometimes throttles build servers: wait, then carry on where it stopped.
+          for n in 1 2 3; do
+            ./gradlew :core:test :app:assembleDebug :app:assembleRelease --console=plain 2>&1 | tee build.log && exit 0
+            grep -q "Too Many Requests" build.log || exit 1
+            sleep 60
+          done
+          exit 1
       - run: ls -la app/build/outputs/apk/*/ && sha256sum app/build/outputs/apk/*/*.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app/build/outputs/apk/*/*.apk, retention-days: 7 }

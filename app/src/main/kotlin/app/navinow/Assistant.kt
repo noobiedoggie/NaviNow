@@ -26,7 +26,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val speaker = Speaker(service)
     private val ear = Ear(service, ::woken, ::pcm)
-    private val overlay = Overlay(service, ::halt)
+    private val overlay = Overlay(service, vault, ::halt)
     private val power = service.getSystemService(PowerManager::class.java)
     private val awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navi:ear").apply { setReferenceCounted(false) }
 
@@ -60,6 +60,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private var tts: TextToSpeech? = null
 
     fun start() {
+        phone.around = overlay::under
         @Suppress("WakelockTimeout") awake.acquire()
         ear.start()
         Navi.phase.value = Phase.ASLEEP
@@ -70,6 +71,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         ear.stop()
         speaker.release()
         overlay.hide()
+        phone.around = null
         tts?.shutdown()
         if (awake.isHeld) awake.release()
         scope.cancel()
@@ -108,8 +110,8 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         if (!power.isInteractive) @Suppress("DEPRECATION")
             power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "navi:screen").acquire(4000)
         if (voice == null) scope.launch {
-            // The glass of the capsule refracts what is on screen right now.
-            Navi.behind.value = withTimeoutOrNull(180) { phone.capture() }
+            // The glass of the square refracts what is on screen right now.
+            Navi.behind.value = withTimeoutOrNull(180) { phone.display() }
             overlay.show()
         } else overlay.show()
         ear.streaming = true
@@ -296,7 +298,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
             if (label.isNotBlank()) Navi.action.value = label
             if (x != null && y != null) {
                 Navi.target.value = Target(x, y, ++taps)
-                delay(110) // the boat reaches its target
+                delay(110) // the drop reaches its target
             }
         }
 
@@ -319,7 +321,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         Navi.action.value = ""
     }
 
-    /** One tap on the capsule stops everything. */
+    /** One tap on the square stops everything. */
     fun halt() {
         speaker.hush()
         cancelTask()
