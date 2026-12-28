@@ -13,6 +13,8 @@ import app.navinow.core.await
 import app.navinow.ui.HomeScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
@@ -21,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var setup: Setup
     private var missing by mutableStateOf<List<Step>>(emptyList())
     private var tried by mutableIntStateOf(0)
+    private var lesson by mutableStateOf<Lesson?>(null)
 
     private val micRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         // Refused twice, Android no longer shows the question: only its settings page is left.
@@ -37,13 +40,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val connected by Navi.connected.collectAsState()
             LaunchedEffect(connected) { sync() }
-            LifecycleResumeEffect(Unit) { sync(); onPauseOrDispose {} }
+            LifecycleResumeEffect(Unit) { sync(); Navi.looking.value = true; onPauseOrDispose { Navi.looking.value = false; Navi.level.value = 0f } }
             // Xiaomi applies some switches a moment after coming back.
             LaunchedEffect(missing) { while (missing.isNotEmpty()) { delay(700); val m = setup.missing(); if (m != missing) sync() } }
+            LaunchedEffect(lesson) { lesson?.let { it.over.filterNotNull().first(); delay(1700); endLesson() } }
             HomeScreen(
                 step = missing.firstOrNull(),
                 blocked = tried >= 1 && missing.firstOrNull() == Step.CONTROL,
                 vault = vault,
+                lesson = lesson,
+                onLessonEnd = ::endLesson,
+                onSkip = { setup.skip(it); sync() },
+                onVoice = { mine -> if (mine) learn() else { vault.print = null; NaviService.instance?.restart() } },
                 onStep = ::advance,
                 onUnblock = setup::appInfo,
                 onEnabled = { vault.enabled = it; sync() },
@@ -52,6 +60,23 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    /** The microphone goes from the assistant to the lesson, and back. */
+    private fun learn() {
+        if (lesson != null) return
+        Navi.learning.value = true
+        NaviService.instance?.refresh()
+        lesson = Lesson(this, vault).also { it.start() }
+    }
+
+    private fun endLesson() {
+        lesson?.stop() ?: return
+        lesson = null
+        Navi.learning.value = false
+        sync()
+    }
+
+    override fun onStop() { endLesson(); super.onStop() }
 
     private fun sync() {
         missing = setup.missing()
@@ -62,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     private fun advance(s: Step) {
         if (s == Step.MIC) micRequest.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS).let { if (android.os.Build.VERSION.SDK_INT >= 33) it else arrayOf(it[0]) })
+        else if (s == Step.VOICE) learn()
         else { if (s == Step.CONTROL) tried++; setup.open(s) }
     }
 

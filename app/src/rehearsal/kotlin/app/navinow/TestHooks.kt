@@ -30,8 +30,7 @@ class TestHooks : BroadcastReceiver() {
                 val t = System.nanoTime()
                 var ms = 0L
                 val out = c.assets.list("wav").orEmpty().sorted().joinToString(" ") { f ->
-                    val raw = c.assets.open("wav/$f").use { it.readBytes() }
-                    val pcm = ShortArray((raw.size - 44) / 2).also { ByteBuffer.wrap(raw, 44, raw.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+                    val pcm = wav(c, "wav/$f")
                     ms += pcm.size / 16
                     sp.restart()
                     var hit = false
@@ -89,10 +88,36 @@ class TestHooks : BroadcastReceiver() {
             }
             // A whole conversation with scripts/fake-google.py: heard, understood, done on screen, told, back to sleep.
             "talk" -> { Gemini.host = "http://127.0.0.1:$arg"; Vault(c).run { enabled = false; s!!.refresh(); enabled = true; s.refresh() }; "restarted=${s!!.assistant != null}" }
+            // Recordings of one owner and two strangers. "who": is each told apart? "hear": they speak into the microphone.
+            "who" -> withContext(Dispatchers.Default) {
+                val l = Listener(c); val t = System.nanoTime()
+                val x = c.assets.list("voices").orEmpty().sorted().associate { it.removeSuffix(".wav") to Voiceprint.trim(Ear.floats(listOf(wav(c, "voices/$it")))) }
+                val v = x.mapValues { l.voice(it.value) }
+                val ms = (System.nanoTime() - t) / 1e6 / x.size
+                val mine = List(9) { "orus_0$it" }
+                val p = Voiceprint.learn(mine.take(5).map(v::getValue), mine.drop(5).map(v::getValue), mine.map { l.voice(Voiceprint.noise(x.getValue(it))) })
+                l.release()
+                v.keys.filter { it !in mine }.joinToString(" ") { "$it=${p.likeness(v.getValue(it)) >= p.bar}" } + " bar=${p.bar} " + v.keys.joinToString { "$it %.2f".format(p.likeness(v.getValue(it))) } + " %.0f ms each".format(ms)
+            }
+            "hear" -> {
+                val d = ArrayDeque<ShortArray>()
+                fun quiet(ms: Int) = repeat(ms / Ear.CHUNK_MS) { n -> d += ShortArray(Ear.CHUNK) { (((it * 7919 + n * 104729) % 41) - 20).toShort() } }
+                quiet(600)
+                for (f in arg.split(",")) { wav(c, "voices/$f.wav").toList().chunked(Ear.CHUNK).forEach { if (it.size == Ear.CHUNK) d += it.toShortArray() }; quiet(1100) }
+                Ear.replay = d
+                "playing ${d.size * Ear.CHUNK_MS} ms"
+            }
+            "print" -> Vault(c).print.let { "learnt=${it != null} bar=${it?.bar}" }
+            "google" -> { Gemini.host = "http://127.0.0.1:$arg"; "host set" }
             "wake" -> { s!!.assistant!!.wake(); "awake" }
             "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value}"
             else -> "?"
         }
+    }
+
+    private fun wav(c: Context, path: String): ShortArray {
+        val raw = c.assets.open(path).use { it.readBytes() }
+        return ShortArray((raw.size - 44) / 2).also { ByteBuffer.wrap(raw, 44, raw.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
     }
 
     companion object { private var overlay: Overlay? = null }

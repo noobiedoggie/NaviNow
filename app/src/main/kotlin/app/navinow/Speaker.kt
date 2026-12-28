@@ -62,6 +62,16 @@ class Speaker(context: Context) {
 
     fun play(pcm: ByteArray) { queue.add(pcm) }
 
+    private val hush = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs)
+        .setOnAudioFocusChangeListener {}.build() // a listener of its own, or Android takes it for [focus]
+    /** Whether music or a video was playing when the conversation started. */
+    var music = false; private set
+
+    /** Pauses videos and music during a conversation: Navi would listen to them instead of the user. */
+    fun silence(on: Boolean) {
+        if (on) { music = audio.isMusicActive; audio.requestAudioFocus(hush) } else audio.abandonAudioFocusRequest(hush)
+    }
+
     fun hush() { generation++; queue.clear(); Navi.level.value = 0f }
 
     /** Two soft rising notes: Navi is listening. */

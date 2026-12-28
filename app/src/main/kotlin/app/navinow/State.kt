@@ -16,6 +16,12 @@ object Navi {
     val phase = MutableStateFlow(Phase.OFF)
     val connected = MutableStateFlow(false)
     val micBlocked = MutableStateFlow(false)
+    /** The microphone belongs to the lesson while the owner's voice is learnt. */
+    val learning = MutableStateFlow(false)
+    /** The app is on screen: its water follows the microphone, even before the wake word. */
+    val looking = MutableStateFlow(false)
+    /** Goes up when someone else says "Navi now". */
+    val stranger = MutableStateFlow(0)
     val heard = MutableStateFlow("")
     val said = MutableStateFlow("")
     val action = MutableStateFlow("")

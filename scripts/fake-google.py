@@ -56,7 +56,7 @@ async def live(req):
         if "video" in rt: image = True
         if "audio" in rt:
             heard += 1
-            if heard == 25 and not asked and len(steps) == 3:
+            if heard == 25 and not asked and len(steps) == 3:  # only once: later conversations get no answer at all
                 asked = True
                 log("VOICE heard the microphone")
                 await send({"serverContent": {"inputTranscription": {"text": "Ouvre la page réseau des paramètres"}}})

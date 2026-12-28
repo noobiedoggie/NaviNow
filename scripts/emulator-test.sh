@@ -9,12 +9,28 @@ hook() { # name, argument, expected pattern, timeout
   sleep 1; adb logcat -d -s NaviTest:I | sed 's/^.*NaviTest: //' > out/last.txt; cat out/last.txt >> out/log.txt
   if grep -qE "$3" out/last.txt; then echo "PASS  $1 $2"; else echo "FAIL  $1 $2"; head -c 3000 out/last.txt; echo "-- before"; tail -n 45 out/log.txt | cut -c1-160; adb logcat -d -b crash | grep -E "Process:|Exception|Error" | head -5; fails=$((fails+1)); fi
 }
+# Touches a text of the app itself. Its water never stops moving, so uiautomator cannot be used: positions, in thousandths.
+press() { adb shell input tap $((W*$1/1000)) $((H*$2/1000)); }
+# What Navi itself noted since the last mark.
+mark() { N=$(($(wc -l < out/navi.txt)+1)); }
+note() { tail -n "+$N" out/navi.txt | grep -qE "$1"; }
+said() { for _ in $(seq "$3"); do note "$1" && break; sleep 1; done; if note "$1"; then echo "PASS  $2"; else echo "FAIL  $2"; tail -n "+$N" out/navi.txt | tail -25 | cut -c1-160; fails=$((fails+1)); fi; }
 adb shell settings put global hide_error_dialogs 1
 # Right after booting the emulator is too busy to say anything about the app.
 for _ in $(seq 30); do read -r l _ < <(adb shell cat /proc/loadavg); echo "load $l"; [ "${l%.*}" -lt 4 ] && break; sleep 3; done
 adb install -r -g "$APK" || exit 1
+# Clearing the log elsewhere can cut this reader off: it starts again.
+adb logcat -c; (while sleep .2; do adb logcat -v brief -s 'Navi:*' 2> /dev/null; done) > out/navi.txt & L=$!; N=1
 adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 5; shot 1-setup
-hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-control
+hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-voice
+read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
+hook who "" "iapetus_00=false .*leda_00=false .*orus_09=true orus_10=true" 60
+# The owner reads the lines, a stranger tries to slip in: Navi asks again and learns only the owner.
+press 500 833; sleep 2; shot 2a-lesson
+hook hear "orus_00,orus_01" "playing"; sleep 2; shot 2b-lesson; sleep 5; hook print "" "learnt=false"
+hook hear "orus_02,orus_05,leda_09,orus_06,orus_03,orus_07,orus_08,orus_04" "playing"; sleep 8; shot 2c-lesson; sleep 9; shot 2d-lesson
+said "voice learnt" "learns the voice" 25; shot 2e-learnt
+hook print "" "learnt=true"; sleep 2; shot 2f-setup-control
 adb shell settings put secure enabled_accessibility_services $P/$P.NaviService
 adb shell settings put secure accessibility_enabled 1; sleep 4; true
 hook state "" "connected=true"
@@ -30,10 +46,9 @@ adb shell input keyevent HOME; sleep 2
 hook script "open_app|Settings;tap|Network;press|back;scroll|down;done|" "Outcome\(success=true" 60; shot 5-driven
 hook see "" "nodes=[1-9][0-9]*.* jpeg=[1-9]"
 hook script "open_app|Settings;tap|Search;wait|;wait|;type_text|wifi;done|" "Outcome\(success=true" 60; sleep 1; shot 6-typed
-sleep 2; hook see "" "wifi"
+sleep 5; hook see "" "wifi"
 hook overlay "LISTENING||" "shown"; sleep 4; shot 7a-listening
 # Drag the square with a finger: it must follow, and its water must move.
-read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
 adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & sleep .75; shot 7b-dragging; wait; shot 7c-dropped; sleep 1; shot 7d-moved
 hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-agent-view.jpg
 hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
@@ -55,7 +70,18 @@ expect() { if grep -qE "$1" out/google.txt; then echo "PASS  google: $1"; else e
 expect "VOICE models/gemini-4-live key True"; expect "VOICE heard the microphone"; expect "VOICE tool answer .*Started"
 expect "HELIUM key True image True"; expect "AGENT image True -> tap"; expect "AGENT image True -> done"; expect "VOICE told: .*C'est ouvert"
 sleep 12; hook state "" "phase=ASLEEP assistant=true"
-kill $G; cat out/google.txt
+
+# Only the owner wakes Navi. Then Google stays silent: Navi must let a long sentence finish, say it did not understand, and stay.
+state() { adb logcat -c; adb shell "am broadcast -n $P/.TestHooks --es do state" > /dev/null; sleep 1; adb logcat -d -s NaviTest:I | grep -oE "phase=[A-Z]+"; }
+mark; hook hear "leda_00,iapetus_00" "playing"; said "voice -?0" "hears a stranger say Navi now" 8; sleep 3; hook state "" "phase=ASLEEP assistant=true"
+mark; hook hear "orus_00,orus_10" "playing"; sleep 3; shot b1-owner; hook state "" "phase=LISTENING"; sleep 5; hook state "" "phase=LISTENING"
+said "says again" "says it did not understand" 25; shot b2-again
+sleep 2; hook state "" "phase=(LISTENING|SPEAKING)"
+for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP assistant=true"
+# No network at all: it says that too.
+kill $G; adb reverse --remove-all; mark; hook wake "" "awake"; said "says offline" "says there is no connection" 20
+kill $L; echo "-- navi"; cut -c1-150 out/navi.txt | tail -60
+cat out/google.txt
 
 # The boat must survive a crash of the service process and come back by itself.
 adb shell am kill $P; adb logcat -d -b crash | grep -A25 "$P" | head -60 | tee out/crash.txt

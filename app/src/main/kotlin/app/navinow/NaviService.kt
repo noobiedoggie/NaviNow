@@ -23,7 +23,7 @@ class NaviService : AccessibilityService() {
 
     /** Turns listening on or off according to the switch and the permissions. */
     fun refresh() {
-        val ready = vault.enabled && vault.hasKey() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val ready = vault.enabled && !Navi.learning.value && vault.hasKey() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (ready && assistant == null) {
             assistant = Assistant(this, phone, vault).also { it.start() }
             MicService.start(this)
@@ -34,6 +34,9 @@ class NaviService : AccessibilityService() {
         }
         if (assistant == null) Navi.phase.value = Phase.OFF
     }
+
+    /** Starts listening afresh, with the voice just learnt or forgotten. */
+    fun restart() { assistant?.stop(); assistant = null; refresh() }
 
     /** Screen events are only followed while Navi acts. The rest of the time they cost nothing. */
     fun watch(on: Boolean) {

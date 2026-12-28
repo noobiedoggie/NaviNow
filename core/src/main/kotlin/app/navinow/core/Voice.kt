@@ -58,7 +58,7 @@ class Voice(
             putJsonObject("systemInstruction") { putJsonArray("parts") { addJsonObject { put("text", system) } } }
             putJsonArray("tools") { addJsonObject { putJsonArray("functionDeclarations") { Tools.voice.forEach { add(it) } } } }
             putJsonObject("realtimeInputConfig") {
-                putJsonObject("automaticActivityDetection") { put("prefixPaddingMs", 200); put("silenceDurationMs", 500) }
+                putJsonObject("automaticActivityDetection") { put("prefixPaddingMs", 200); put("silenceDurationMs", 650) }
             }
             putJsonObject("inputAudioTranscription") {}
             putJsonObject("outputAudioTranscription") {}

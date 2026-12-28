@@ -7,6 +7,7 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 </div>
 
 - **Il t'entend** : le mot de réveil est reconnu sur le téléphone, sans rien envoyer.
+- **Il te reconnaît** : tu lis quelques phrases à l'installation, puis il ne répond plus qu'à ta voix. Tout reste sur le téléphone.
 - **Il parle** : la conversation passe par Gemini Live, en temps réel.
 - **Il agit** : il regarde l'écran, touche, écrit, fait défiler, ouvre des applis et des sites. Tu vois sa souris aller et cliquer.
 - **Il joue** : aux échecs contre un bot, il mène la partie seul, sur le téléphone.
@@ -23,6 +24,7 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 - La clé est chiffrée par le coffre matériel d'Android et n'est envoyée qu'à Google. Ce dépôt et l'APK publié n'en contiennent aucune.
 - Le micro n'est transmis à Google qu'après « Navi now ». L'écran ne l'est que pendant une tâche.
+- Ta voix apprise n'est qu'une suite de nombres, chiffrée sur le téléphone. Les enregistrements ne sont pas gardés. C'est un confort, pas un verrou : une voix proche, ou une copie de la tienne, peut passer.
 - Navi ne tape jamais tes mots de passe, et demande avant de payer, publier ou supprimer.
 
 ## Compiler
@@ -39,4 +41,4 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 Helium pilote l'écran. S'il est saturé, Navi passe seul à un modèle plus rapide.
 
-Merci à [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (mot de réveil) et [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (verre liquide), sous licence Apache 2.0.
+Merci à [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (mot de réveil), [3D-Speaker](https://github.com/modelscope/3D-Speaker) (reconnaissance de la voix) et [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (verre liquide), sous licence Apache 2.0.

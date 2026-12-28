@@ -15,6 +15,7 @@ import android.provider.Settings
 enum class Step(val title: String, val hint: String) {
     KEY("Coller ma clé Gemini", ""),
     MIC("Autoriser le micro", ""),
+    VOICE("Apprendre ma voix", "Navi ne répondra qu'à toi · Plus tard"),
     CONTROL("Activer le contrôle", "Applis téléchargées › Navi Now"),
     AUTOSTART("Démarrage automatique", "Active Navi Now dans la liste"),
     POPUP("Ouvrir des applis", "Autorise les fenêtres en arrière-plan"),
@@ -29,6 +30,7 @@ class Setup(private val c: Context, private val vault: Vault) {
     private fun done(s: Step): Boolean = when (s) {
         Step.KEY -> vault.hasKey()
         Step.MIC -> c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        Step.VOICE -> vault.visits(s.name) > 0 || vault.print != null
         Step.CONTROL -> Navi.connected.value
         Step.AUTOSTART -> !xiaomi || xiaomi(10008, s)
         Step.POPUP -> !xiaomi || xiaomi(10021, s)
@@ -49,7 +51,7 @@ class Setup(private val c: Context, private val vault: Vault) {
     fun open(s: Step) {
         val me = Uri.parse("package:${c.packageName}")
         val screens = when (s) {
-            Step.KEY, Step.MIC -> return
+            Step.KEY, Step.MIC, Step.VOICE -> return
             Step.CONTROL -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             Step.AUTOSTART -> listOf(
                 Intent().setComponent(ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
@@ -63,6 +65,9 @@ class Setup(private val c: Context, private val vault: Vault) {
         for (i in screens + Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, me))
             if (runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
     }
+
+    /** Not now: the question does not come back, the settings of the app keep it. */
+    fun skip(s: Step) = vault.visit(s.name)
 
     fun appInfo() { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
