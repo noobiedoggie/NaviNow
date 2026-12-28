@@ -1,0 +1,14 @@
+.gradle/
+build/
+.idea/
+.kotlin/
+*.iml
+local.properties
+# Never commit a key or a personal build
+*.key
+navi.key
+*.apk
+*.aab
+*.jks
+*.keystore
+app/libs/*.aar

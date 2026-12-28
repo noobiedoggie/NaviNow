@@ -1,0 +1,4 @@
+<resources>
+    <string name="service_summary">Navi voit l\'écran et agit à ta place</string>
+    <string name="service_description">Permet à Navi de lire l\'écran, toucher, écrire et ouvrir des applis quand tu le demandes. Rien n\'est envoyé tant que tu n\'as pas dit « Navi now ».</string>
+</resources>

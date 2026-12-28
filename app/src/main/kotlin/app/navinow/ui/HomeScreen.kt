@@ -1,0 +1,197 @@
+package app.navinow.ui
+
+import android.content.ClipboardManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import app.navinow.*
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.launch
+import kotlin.math.sin
+
+private val Title = TextStyle(color = Ink.Navy, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, letterSpacing = (-.2).sp)
+private val Label = TextStyle(color = Ink.Navy, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+private val Small = TextStyle(color = Ink.Soft, fontSize = 14.sp, textAlign = TextAlign.Center)
+
+@Composable
+fun HomeScreen(
+    step: Step?, blocked: Boolean, vault: Vault,
+    onStep: (Step) -> Unit, onUnblock: () -> Unit, onEnabled: (Boolean) -> Unit, onWake: () -> Unit, onKey: suspend (String) -> String?,
+) {
+    val clock = rememberClock()
+    val behind = rememberLayerBackdrop()
+    val phase by Navi.phase.collectAsState()
+    val mute by Navi.micBlocked.collectAsState()
+    val level = animateFloatAsState(Navi.level.collectAsState().value, spring(stiffness = 400f), label = "level")
+    var enabled by remember { mutableStateOf(vault.enabled) }
+    var settings by remember { mutableStateOf(false) }
+    val live = step == null && enabled
+
+    Box(Modifier.fillMaxSize()) {
+        Sea(Modifier.fillMaxSize().layerBackdrop(behind), clock)
+
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(.9f))
+            val awake by animateFloatAsState(if (live || step != null) 1f else .82f, spring(dampingRatio = .6f, stiffness = 200f), label = "awake")
+            var pressed by remember { mutableStateOf(false) }
+            val push by animateFloatAsState(if (pressed) .94f else 1f, spring(dampingRatio = .4f, stiffness = 500f), label = "push")
+            Mark(
+                Modifier.size(236.dp)
+                    .graphicsLayer { val k = awake * push; scaleX = k; scaleY = k; alpha = .55f + .45f * ((awake - .82f) / .18f).coerceIn(0f, 1f) }
+                    .semantics { role = Role.Button; contentDescription = "Parler à Navi"; onClick { onWake(); true } }
+                    .pointerInput(live) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { if (live) onWake() }) },
+                clock, { level.value }, halo = true,
+            )
+            Spacer(Modifier.height(44.dp))
+            AnimatedContent(
+                when { step != null -> ""; !enabled -> "En pause"; phase == Phase.OFF || mute -> "Micro occupé"; else -> "Dis « Navi now »" },
+                transitionSpec = { (fadeIn(tween(300, 90)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(140)) }, label = "state",
+            ) { BasicText(it, style = Title) }
+            Spacer(Modifier.weight(1f))
+            AnimatedContent(
+                step, Modifier.fillMaxWidth(),
+                transitionSpec = {
+                    (fadeIn(tween(320, 100)) + slideInVertically(spring(dampingRatio = .72f, stiffness = 260f)) { it / 2 } + scaleIn(initialScale = .92f)) togetherWith
+                        (fadeOut(tween(160)) + scaleOut(targetScale = .94f)) using SizeTransform(clip = false)
+                }, contentAlignment = Alignment.BottomCenter, label = "step",
+            ) { s ->
+                if (s == null) Box(Modifier.fillMaxWidth().padding(bottom = 46.dp), Alignment.Center) { GlassSwitch(enabled, behind) { enabled = it; onEnabled(it) } }
+                else StepCard(s, blocked && s == Step.CONTROL, behind, onStep, onUnblock, onKey)
+            }
+        }
+
+        AnimatedVisibility(step == null, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+            GlassButton(behind, Modifier.size(48.dp), label = "Réglages", onClick = { settings = true }) { Sliders() }
+        }
+        Sheet(settings, behind, vault, { settings = false }, onKey)
+    }
+}
+
+@Composable
+private fun StepCard(s: Step, blocked: Boolean, behind: Backdrop, onStep: (Step) -> Unit, onUnblock: () -> Unit, onKey: suspend (String) -> String?) {
+    val scope = rememberCoroutineScope()
+    val paste = rememberPaste()
+    var error by remember(s) { mutableStateOf<String?>(null) }
+    var busy by remember(s) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        GlassButton(behind, Modifier.fillMaxWidth().height(66.dp), label = s.title, onClick = {
+            if (s != Step.KEY) onStep(s) else if (!busy) scope.launch { busy = true; error = onKey(paste()); busy = false }
+        }) {
+            BasicText(if (busy) "Un instant…" else s.title, style = Label)
+        }
+        val hint = error ?: if (blocked) "Réglage grisé ? Touche ici, puis ⋮ › Autoriser" else s.hint
+        Box(Modifier.heightIn(min = 46.dp).fillMaxWidth().pointerInput(blocked) { detectTapGestures { if (blocked) onUnblock() } }, Alignment.Center) {
+            BasicText(hint, style = if (blocked || error != null) Small.copy(color = Ink.Blue, fontWeight = FontWeight.Medium) else Small)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (e in Step.entries) {
+                val on by animateFloatAsState(if (e == s) 1f else 0f, spring(dampingRatio = .7f), label = "dot")
+                Canvas(Modifier.size(lerp(6.dp, 20.dp, on.coerceIn(0f, 1f)), 6.dp)) {
+                    drawRoundRect(if (e.ordinal <= s.ordinal) Ink.Sky else Ink.Navy.copy(.14f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.Sheet(open: Boolean, behind: Backdrop, vault: Vault, close: () -> Unit, onKey: suspend (String) -> String?) {
+    val scope = rememberCoroutineScope()
+    val paste = rememberPaste()
+    var voice by remember { mutableStateOf(vault.voice) }
+    var note by remember(open) { mutableStateOf("Remplacer la clé") }
+    BackHandler(open, close)
+    AnimatedVisibility(open, Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
+    }
+    AnimatedVisibility(
+        open, Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(spring(dampingRatio = .78f, stiffness = 300f)) { it } + fadeIn(), exit = slideOutVertically(spring(stiffness = 420f)) { it } + fadeOut(),
+    ) {
+        Column(
+            Modifier.navigationBarsPadding().padding(16.dp).fillMaxWidth()
+                .pointerInput(Unit) { detectTapGestures {} }
+                .glass(behind, RoundedCornerShape(38.dp), Color.White.copy(.5f), blur = 12.dp, bend = 26.dp)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in Vault.VOICES) Chip(name, id == voice, Modifier.weight(1f).semantics { contentDescription = "Voix $name" }) { voice = id; vault.voice = id }
+            }
+            Chip(note, false, Modifier.fillMaxWidth()) { scope.launch { note = "Un instant…"; note = onKey(paste()) ?: "Clé enregistrée" } }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val k by animateFloatAsState(if (on) 1f else 0f, tween(240), label = "chip")
+    val click by rememberUpdatedState(onClick)
+    Box(modifier.height(48.dp).semantics { role = Role.Button; selected = on; onClick { click(); true } }.pointerInput(Unit) { detectTapGestures { click() } }, Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            drawRoundRect(lerp(Color.White.copy(.55f), Ink.Sky, k), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+        }
+        BasicText(text, style = Label.copy(fontSize = 15.sp, color = lerp(Ink.Navy, Color.White, k)))
+    }
+}
+
+@Composable
+private fun rememberPaste(): () -> String {
+    val c = LocalContext.current
+    return remember { { c.getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString().orEmpty() } }
+}
+
+@Composable
+private fun Sliders() = Canvas(Modifier.size(20.dp)) {
+    val w = 2.dp.toPx()
+    for ((y, x) in listOf(.28f to .68f, .72f to .32f)) {
+        drawLine(Ink.Navy, Offset(0f, size.height * y), Offset(size.width, size.height * y), w, StrokeCap.Round)
+        drawCircle(Color.White, 3.6.dp.toPx(), Offset(size.width * x, size.height * y))
+        drawCircle(Ink.Navy, 3.6.dp.toPx(), Offset(size.width * x, size.height * y), style = Stroke(w))
+    }
+}
+
+/** Sky and sea, slowly drifting. It gives the glass something to bend. */
+@Composable
+private fun Sea(modifier: Modifier, clock: FloatState) {
+    val wave = remember { Path() }
+    Canvas(modifier) {
+        val t = clock.floatValue
+        drawRect(Brush.verticalGradient(0f to Color.White, .55f to Ink.Ice, 1f to Color(0xFFCDE9FF)))
+        fun glow(x: Float, y: Float, r: Float, c: Color) = drawCircle(Brush.radialGradient(listOf(c, Color.Transparent), Offset(x, y), r), r, Offset(x, y))
+        val w = size.width; val h = size.height
+        glow(w * (.18f + .06f * sin(t * .23f)), h * (.20f + .03f * sin(t * .31f)), w * .62f, Ink.Cyan.copy(.34f))
+        glow(w * (.92f + .05f * sin(t * .19f + 1f)), h * (.42f + .04f * sin(t * .27f)), w * .58f, Ink.Blue.copy(.15f))
+        for (k in 0..3) {
+            wave.rewind()
+            val y = h * (.76f + .062f * k)
+            val a = 13.dp.toPx() * (1f - k * .12f)
+            wave.moveTo(0f, h); var x = 0f
+            while (x <= w + 12f) { wave.lineTo(x, y + a * sin(x / w * 6.4f + t * (.55f - .09f * k) * (if (k % 2 == 0) 1 else -1) + k * 1.7f) + a * .4f * sin(x / w * 11f - t * .4f + k)); x += 12f }
+            wave.lineTo(w, h); wave.close()
+            drawPath(wave, Brush.verticalGradient(listOf(listOf(Ink.Cyan, Ink.Sky, Ink.Cyan, Ink.Sky)[k].copy(.26f), Ink.Sky.copy(.10f)), y - a, h))
+            drawPath(wave, Color.White.copy(.55f), style = Stroke(1.2.dp.toPx()))
+        }
+    }
+}
