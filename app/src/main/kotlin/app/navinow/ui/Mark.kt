@@ -17,13 +17,13 @@ fun rememberClock(): FloatState {
     return t
 }
 
-/** The logo, alive: the boat floats, the water follows every move, [wind] raises waves. */
+/** The logo, alive: the boat floats, the water follows every move, [wind] raises waves. [grey] takes its colours away: the microphone is off. */
 @Composable
-fun Mark(modifier: Modifier, clock: FloatState, tank: Tank = remember { Tank() }, at: () -> Offset = { Offset.Zero }, wind: () -> Float = { 0f }, clear: () -> Float = { 0f }) {
+fun Mark(modifier: Modifier, clock: FloatState, tank: Tank = remember { Tank() }, at: () -> Offset = { Offset.Zero }, wind: () -> Float = { 0f }, clear: () -> Float = { 0f }, grey: () -> Float = { 0f }) {
     val boat = remember { Boat() }
     Canvas(modifier) {
         val t = clock.floatValue
         at().let { tank.frame(t, it.x, it.y, wind()) }
-        with(boat) { paint(tank.water, t, clear()) }
+        with(boat) { paint(tank.water, t, clear(), grey()) }
     }
 }

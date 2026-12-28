@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -29,7 +28,6 @@ import app.navinow.core.Tank
 import app.navinow.Dock
 import app.navinow.Navi
 import app.navinow.Phase
-import app.navinow.talking
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import kotlinx.coroutines.delay
@@ -54,7 +52,6 @@ fun OverlayScreen(dock: Dock) {
     Box(Modifier.fillMaxSize().onSizeChanged(dock::resize)) {
         Glow(phase, shown, clock)
         Bubble(phase, shown, pos::value)
-        Mic(shown && talking(phase), dock, pos::value)
         Square(phase, shown, dock, clock, pos::value)
         Mouse(shown, pos::value)
     }
@@ -76,11 +73,13 @@ private fun rememberBehind(at: () -> IntOffset): Backdrop {
 @Composable
 private fun Square(phase: Phase, shown: Boolean, dock: Dock, clock: FloatState, pos: () -> Offset) {
     val grow by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = if (shown) .56f else 1f, stiffness = if (shown) 280f else 700f), label = "grow")
-    val lift by animateFloatAsState(if (dock.held) 1.1f else 1f, spring(dampingRatio = .5f, stiffness = 420f), label = "lift")
+    val lift by animateFloatAsState(if (dock.held) 1.1f else when (dock.squeeze) { 1 -> .95f; 2 -> .84f; else -> 1f }, spring(dampingRatio = .5f, stiffness = 420f), label = "lift")
     val level by Navi.level.collectAsState()
     val wind = animateFloatAsState(if (phase == Phase.THINKING) .5f else level, spring(stiffness = 300f), label = "wind")
     val photo by Navi.behind.collectAsState()
-    val clear = animateFloatAsState(if (photo == null) 0f else 1f, tween(400), label = "clear")
+    val muted by Navi.muted.collectAsState()
+    val grey = animateFloatAsState(if (muted) 1f else 0f, tween(360), label = "grey")
+    val clear = animateFloatAsState(if (photo == null || muted) 0f else 1f, tween(400), label = "clear")
     val tank = remember { Tank().apply { water.launch() } }
     val density = LocalDensity.current.density
     val half = with(LocalDensity.current) { side.toPx() / 2 }
@@ -90,28 +89,7 @@ private fun Square(phase: Phase, shown: Boolean, dock: Dock, clock: FloatState, 
             .graphicsLayer { alpha = (grow * 1.6f).coerceIn(0f, 1f); val k = (.4f + .6f * grow) * lift; scaleX = k; scaleY = k },
     ) {
         Box(Modifier.matchParentSize().glass(behind, RoundedCornerShape(27), Color.White.copy(.12f), blur = 2.dp, bend = 14.dp))
-        Mark(Modifier.matchParentSize(), clock, tank, { pos() / density }, { wind.value }, { clear.value })
-    }
-}
-
-/** The button that turns the microphone off: a small drop of glass that comes out of the square. */
-@Composable
-private fun Mic(shown: Boolean, dock: Dock, pos: () -> Offset) {
-    val out by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = if (shown) .62f else 1f, stiffness = if (shown) 260f else 700f), label = "out")
-    val muted by Navi.muted.collectAsState()
-    val off by animateFloatAsState(if (muted) 1f else 0f, spring(dampingRatio = .7f, stiffness = 420f), label = "off")
-    val away by animateFloatAsState(dock.mic().x - dock.at.x, spring(dampingRatio = .75f, stiffness = 300f), label = "away")
-    if (!shown && out < .02f) return
-    val half = with(LocalDensity.current) { Dock.MIC.dp.toPx() / 2 }
-    fun at() = (pos() + Offset(away * out, 0f) - Offset(half, half)).round()
-    val behind = rememberBehind { at() }
-    val photo by Navi.behind.collectAsState()
-    Box(
-        Modifier.offset { at() }.size(Dock.MIC.dp).graphicsLayer { alpha = (out * 1.4f).coerceIn(0f, 1f); val k = .5f + .5f * out; scaleX = k; scaleY = k },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.matchParentSize().glass(behind, CircleShape, lerp(Color.White.copy(if (photo == null) .8f else .5f), Ink.Navy.copy(.86f), off.coerceIn(0f, 1f)), blur = 4.dp, bend = 10.dp))
-        MicIcon(off)
+        Mark(Modifier.matchParentSize(), clock, tank, { pos() / density }, { wind.value }, { clear.value }, { grey.value })
     }
 }
 

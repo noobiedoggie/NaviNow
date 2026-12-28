@@ -11,12 +11,14 @@ class NaviService : AccessibilityService() {
     var assistant: Assistant? = null
         private set
     private lateinit var vault: Vault
-    private var scribe: Scribe? = null
+    var scribe: Scribe? = null
+        private set
 
     override fun onServiceConnected() {
         phone = Phone(this)
         vault = Vault(this)
         Navi.muted.value = vault.muted
+        Navi.named(vault)
         instance = this
         Navi.connected.value = true
         watch(false)
@@ -45,7 +47,7 @@ class NaviService : AccessibilityService() {
         if (assistant != null) MicService.update(this)
     }
 
-    /** Starts listening afresh, with the voice just learnt or forgotten. */
+    /** Starts listening afresh, with the voice or the names just learnt or forgotten. */
     fun restart() { assistant?.stop(); assistant = null; refresh() }
 
     /** Screen events are only followed while Navi acts. The rest of the time they cost nothing. */

@@ -15,13 +15,12 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.navinow.ui.OverlayScreen
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlin.math.hypot
 
 /**
  * Navi over other apps. Everything visible lives in one window that ignores touches, so it never gets in the way
- * and animates without relayouts. A small invisible window sits on the square: drag it to move Navi, tap it to stop.
+ * and animates without relayouts. A small invisible window sits on the square: drag it to move Navi, tap it to stop,
+ * hold it and let go to turn the microphone off or on.
  */
 class Overlay(private val service: AccessibilityService, vault: Vault, private val onTap: () -> Unit, private val onMic: () -> Unit) {
     private val wm = service.getSystemService(WindowManager::class.java)
@@ -33,9 +32,6 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
     private var owner: Owner? = null
     private var view: ComposeView? = null
     private var handle: Handle? = null
-    /** Catches the finger on the microphone button. */
-    private var mic: View? = null
-    private var watch: Job? = null
     private var leaving: Job? = null
     private var open = false
 
@@ -61,12 +57,8 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
         wm.addView(v, params(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_KEEP_SCREEN_ON))
         val h = Handle()
         wm.addView(h, spot())
-        val m = View(service).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); onMic() } }
-        wm.addView(m, micSpot())
-        owner = o; view = v; handle = h; mic = m
+        owner = o; view = v; handle = h
         dock.moved = ::place
-        // The button is only there while one can talk.
-        watch = scope.launch { Navi.phase.map(::talking).distinctUntilChanged().collect { place() } }
     }
 
     fun hide() {
@@ -76,36 +68,23 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
             delay(420)
             view?.let { runCatching { wm.removeViewImmediate(it) } }
             handle?.let { runCatching { wm.removeViewImmediate(it) } }
-            mic?.let { runCatching { wm.removeViewImmediate(it) } }
-            watch?.cancel()
             dock.moved = {}
             owner?.down()
-            view = null; handle = null; mic = null; owner = null; leaving = null
+            view = null; handle = null; owner = null; leaving = null
             Navi.behind.value = null
         }
     }
 
     /** Runs a gesture of the agent, letting it through when it lands on what lies under the square. */
     suspend fun under(area: Rect, act: suspend () -> Boolean): Boolean {
-        fun on(at: Offset, r: Float) = Rect((at.x - r).toInt(), (at.y - r).toInt(), (at.x + r).toInt(), (at.y + r).toInt()).intersects(area.left, area.top, area.right + 1, area.bottom + 1)
-        if (handle == null || !on(dock.at, dock.side / 2 + 4 * density) && !(talking(Navi.phase.value) && on(dock.mic(), (Dock.MIC / 2 + 4) * density))) return act()
+        val at = dock.at; val r = dock.side / 2 + 4 * density
+        if (handle == null || !Rect((at.x - r).toInt(), (at.y - r).toInt(), (at.x + r).toInt(), (at.y + r).toInt()).intersects(area.left, area.top, area.right + 1, area.bottom + 1)) return act()
         withContext(Dispatchers.Main) { open = true; place() }
         delay(64) // the input system learns about it on the next frames
         try { return act() } finally { withContext(NonCancellable + Dispatchers.Main) { open = false; place() } }
     }
 
-    private fun place() {
-        handle?.let { runCatching { wm.updateViewLayout(it, spot()) } }
-        mic?.let { runCatching { wm.updateViewLayout(it, micSpot()) } }
-    }
-
-    private fun micSpot(): LayoutParams {
-        val s = ((Dock.MIC + 8) * density).toInt(); val at = dock.mic()
-        return params(s, s, if (open || !talking(Navi.phase.value)) LayoutParams.FLAG_NOT_TOUCHABLE else 0).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (at.x - s / 2).toInt(); y = (at.y - s / 2).toInt()
-        }
-    }
+    private fun place() { handle?.let { runCatching { wm.updateViewLayout(it, spot()) } } }
 
     private fun spot(): LayoutParams {
         val s = (dock.side + 8 * density).toInt()
@@ -122,6 +101,9 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
         private var start = Offset.Zero
         private var grip = Offset.Zero
         private var dragging = false
+        /** Held long enough: letting go acts on the microphone. */
+        private var armed = false
+        private val hold = Runnable { armed = true; dock.squeeze = 2; performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
         init {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -136,22 +118,29 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
         override fun onTouchEvent(e: MotionEvent): Boolean {
             val p = Offset(e.rawX, e.rawY)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { start = p; grip = dock.at - p; dragging = false; tracker = VelocityTracker.obtain() }
+                MotionEvent.ACTION_DOWN -> {
+                    start = p; grip = dock.at - p; dragging = false; armed = false; tracker = VelocityTracker.obtain()
+                    dock.squeeze = 1; postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!dragging && hypot(p.x - start.x, p.y - start.y) > slop) { dragging = true; performHapticFeedback(HapticFeedbackConstants.GESTURE_START); grip = dock.at - p }
+                    // A finger that waits trembles: once armed, only a clear move drags.
+                    if (!dragging && hypot(p.x - start.x, p.y - start.y) > slop * (if (armed) 3 else 1)) { release(); dragging = true; performHapticFeedback(HapticFeedbackConstants.GESTURE_START); grip = dock.at - p }
                     if (dragging) dock.drag(p + grip)
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) performClick() else tracker?.let { it.computeCurrentVelocity(1000); dock.drop(Offset(it.xVelocity, it.yVelocity)) }
+                    val mic = armed; release()
+                    if (mic) onMic() else if (!dragging) performClick() else tracker?.let { it.computeCurrentVelocity(1000); dock.drop(Offset(it.xVelocity, it.yVelocity)) }
                     performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
                 }
-                MotionEvent.ACTION_CANCEL -> if (dragging) dock.drop(Offset.Zero)
+                MotionEvent.ACTION_CANCEL -> { release(); if (dragging) dock.drop(Offset.Zero) }
             }
             // Speeds are measured on the screen, not in the window.
             tracker?.let { t -> MotionEvent.obtain(e).run { setLocation(e.rawX, e.rawY); t.addMovement(this); recycle() } }
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { tracker?.recycle(); tracker = null; dragging = false }
             return true
         }
+
+        private fun release() { removeCallbacks(hold); armed = false; dock.squeeze = 0 }
     }
 
     private fun params(w: Int, h: Int, flags: Int) = LayoutParams(
@@ -165,6 +154,3 @@ class Overlay(private val service: AccessibilityService, vault: Vault, private v
         title = "Navi"
     }
 }
-
-/** The moments of a conversation when the microphone button shows. */
-fun talking(p: Phase) = p == Phase.LISTENING || p == Phase.THINKING || p == Phase.SPEAKING || p == Phase.MUTED

@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,15 +21,21 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import app.navinow.core.Nickname
 import app.navinow.core.Tank
 import app.navinow.*
 import com.kyant.backdrop.Backdrop
@@ -40,10 +49,12 @@ private val Title = TextStyle(color = Ink.Navy, fontSize = 22.sp, fontWeight = F
 private val Label = TextStyle(color = Ink.Navy, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 private val Small = TextStyle(color = Ink.Soft, fontSize = 14.sp, textAlign = TextAlign.Center)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     step: Step?, blocked: Boolean, vault: Vault, lesson: Lesson?,
     onLessonEnd: () -> Unit, onSkip: (Step) -> Unit, onVoice: (mine: Boolean) -> Unit, onMute: (Boolean) -> Unit,
+    onNames: (List<String>) -> Unit, onAssist: () -> Unit, assistant: () -> Boolean,
     onStep: (Step) -> Unit, onUnblock: () -> Unit, onEnabled: (Boolean) -> Unit, onWake: () -> Unit, onKey: suspend (String) -> String?,
 ) {
     val clock = rememberClock()
@@ -56,17 +67,26 @@ fun HomeScreen(
     var stranger by remember { mutableStateOf(false) }
     LaunchedEffect(strangers) { if (strangers > 0) { stranger = true; delay(2400); stranger = false } }
     var enabled by remember { mutableStateOf(vault.enabled) }
+    val call by Navi.call.collectAsState()
     var settings by remember { mutableStateOf(false) }
-    val live = step == null && enabled && lesson == null
+    // The names are given during the setup, and can be changed later.
+    var naming by remember { mutableStateOf(false) }
+    val card = if (naming && step == null) Step.NAME else step
+    val live = card == null && enabled && lesson == null
+    val typing by animateFloatAsState(if (WindowInsets.isImeVisible) 1f else 0f, spring(dampingRatio = .8f, stiffness = 300f), label = "typing")
+    val grey = animateFloatAsState(if (muted && live) 1f else 0f, tween(360), label = "grey")
+    val haptic = LocalHapticFeedback.current
+    val mic by rememberUpdatedState { if (live) onMute(!muted) }
 
     Box(Modifier.fillMaxSize()) {
         Sea(Modifier.fillMaxSize().layerBackdrop(behind), clock)
 
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(.9f))
-            val awake by animateFloatAsState(if (live || step != null) 1f else .82f, spring(dampingRatio = .6f, stiffness = 200f), label = "awake")
+            val awake by animateFloatAsState(if (live || card != null) 1f else .82f, spring(dampingRatio = .6f, stiffness = 200f), label = "awake")
             var pressed by remember { mutableStateOf(false) }
-            val push by animateFloatAsState(if (pressed) .94f else 1f, spring(dampingRatio = .4f, stiffness = 500f), label = "push")
+            var held by remember { mutableStateOf(false) }
+            val push by animateFloatAsState(if (held) .86f else if (pressed) .94f else 1f, spring(dampingRatio = .4f, stiffness = 500f), label = "push")
             // The square can be thrown around: it springs back, the water takes longer to calm down.
             val pull = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
             val tank = remember { Tank().apply { water.launch() } }
@@ -76,14 +96,15 @@ fun HomeScreen(
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current.density
             Mark(
-                Modifier.size(208.dp)
+                Modifier.size(lerp(208.dp, 112.dp, typing.coerceIn(0f, 1f)))
                     .offset { pull.value.round() }
                     .graphicsLayer { val k = awake * push; scaleX = k; scaleY = k; alpha = .55f + .45f * ((awake - .82f) / .18f).coerceIn(0f, 1f) }
                     .drawBehind {
                         val r = size.width * (.78f + .06f * level.value); val c = center + Offset(0f, size.height * .06f)
-                        drawCircle(Brush.radialGradient(0f to Ink.Sky.copy(.5f), .55f to Ink.Cyan.copy(.24f), 1f to Color.Transparent, center = c, radius = r), r, c)
+                        val g = grey.value; fun fade(k: Color, a: Float) = lerp(k, Color(0xFF9AA3AD), g).copy(a * (1f - .4f * g))
+                        drawCircle(Brush.radialGradient(0f to fade(Ink.Sky, .5f), .55f to fade(Ink.Cyan, .24f), 1f to Color.Transparent, center = c, radius = r), r, c)
                     }
-                    .semantics { role = Role.Button; contentDescription = "Parler à Navi"; onClick { onWake(); true } }
+                    .semantics { role = Role.Button; contentDescription = "Parler à Navi"; onClick { onWake(); true }; onLongClick(if (muted) "Rallumer le micro" else "Couper le micro") { mic(); true } }
                     .pointerInput(Unit) {
                         fun back() { scope.launch { pull.animateTo(Offset.Zero, spring(dampingRatio = .46f, stiffness = 130f)) } }
                         detectDragGestures(onDragEnd = ::back, onDragCancel = ::back) { e, d ->
@@ -93,17 +114,20 @@ fun HomeScreen(
                             scope.launch { pull.snapTo(pull.value + d * far) }
                         }
                     }
-                    .pointerInput(live) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { if (live) onWake() }) },
-                clock, tank, { pull.value / density }, { level.value },
+                    .pointerInput(live) { detectTapGestures(
+                        // Held, then let go: the microphone goes off, or comes back.
+                        onPress = { pressed = true; held = false; val up = tryAwaitRelease(); pressed = false; if (held && up) mic(); held = false },
+                        onLongPress = { if (live) { held = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) } }, onTap = { if (live) onWake() }) },
+                clock, tank, { pull.value / density }, { level.value }, grey = { grey.value },
             )
-            Spacer(Modifier.height(44.dp))
+            Spacer(Modifier.height(lerp(44.dp, 22.dp, typing.coerceIn(0f, 1f))))
             if (lesson != null) Reading(lesson, at) else AnimatedContent(
-                when { step != null -> ""; !enabled -> "En pause"; muted -> "Micro coupé"; phase == Phase.OFF || mute -> "Micro occupé"; phase == Phase.LISTENING -> "Je t'écoute"; stranger -> "Voix non reconnue"; else -> "Dis « Navi now »" },
+                when { card == Step.NAME -> card.title; card != null -> ""; !enabled -> "En pause"; muted -> "Micro coupé"; phase == Phase.OFF || mute -> "Micro occupé"; phase == Phase.LISTENING -> "Je t'écoute"; stranger -> "Voix non reconnue"; else -> "Dis « $call »" },
                 transitionSpec = { (fadeIn(tween(300, 90)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(140)) }, label = "state",
-            ) { BasicText(it, style = Title) }
+            ) { BasicText(it, Modifier.fillMaxWidth(), style = Title) }
             Spacer(Modifier.weight(1f))
             AnimatedContent(
-                if (lesson != null) null to true else step to false, Modifier.fillMaxWidth(),
+                if (lesson != null) null to true else card to false, Modifier.fillMaxWidth(),
                 transitionSpec = {
                     (fadeIn(tween(320, 100)) + slideInVertically(spring(dampingRatio = .72f, stiffness = 260f)) { it / 2 } + scaleIn(initialScale = .92f)) togetherWith
                         (fadeOut(tween(160)) + scaleOut(targetScale = .94f)) using SizeTransform(clip = false)
@@ -111,18 +135,15 @@ fun HomeScreen(
             ) { (s, learning) ->
                 if (learning) Progress(lesson, onLessonEnd)
                 else if (s == null) Box(Modifier.fillMaxWidth().padding(bottom = 46.dp), Alignment.Center) { GlassSwitch(enabled, behind) { enabled = it; onEnabled(it) } }
+                else if (s == Step.NAME) NameCard(vault.names.map { it.name }, behind, setup = step != null) { naming = false; onNames(it) }
                 else StepCard(s, blocked && s == Step.CONTROL, behind, onStep, onUnblock, onSkip, onKey)
             }
         }
 
-        AnimatedVisibility(live, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-            val off by animateFloatAsState(if (muted) 1f else 0f, spring(dampingRatio = .7f, stiffness = 420f), label = "off")
-            GlassButton(behind, Modifier.size(48.dp), tint = lerp(Color.White.copy(.28f), Ink.Navy.copy(.86f), off.coerceIn(0f, 1f)), label = if (muted) "Rallumer le micro" else "Couper le micro", onClick = { onMute(!muted) }) { MicIcon(off) }
-        }
-        AnimatedVisibility(step == null && lesson == null, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+        AnimatedVisibility(card == null && lesson == null, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
             GlassButton(behind, Modifier.size(48.dp), label = "Réglages", onClick = { settings = true }) { Sliders() }
         }
-        Sheet(settings && lesson == null, behind, vault, { settings = false }, { settings = false; onVoice(it) }, onKey)
+        Sheet(settings && lesson == null, behind, vault, { settings = false }, { settings = false; onVoice(it) }, { settings = false; naming = true }, { settings = false; onAssist() }, assistant, onKey)
     }
 }
 
@@ -139,17 +160,66 @@ private fun StepCard(s: Step, blocked: Boolean, behind: Backdrop, onStep: (Step)
             BasicText(if (busy) "Un instant…" else s.title, style = Label)
         }
         val hint = error ?: if (blocked) "Réglage grisé ? Touche ici, puis ⋮ › Autoriser" else s.hint
-        Box(Modifier.heightIn(min = 46.dp).fillMaxWidth().pointerInput(blocked) { detectTapGestures { if (blocked) onUnblock() else if (s == Step.VOICE) onSkip(s) } }, Alignment.Center) {
+        Box(Modifier.heightIn(min = 46.dp).fillMaxWidth().pointerInput(blocked) { detectTapGestures { if (blocked) onUnblock() else if (s == Step.VOICE || s == Step.ASSIST) onSkip(s) } }, Alignment.Center) {
             BasicText(hint, style = if (blocked || error != null) Small.copy(color = Ink.Blue, fontWeight = FontWeight.Medium) else Small)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            for (e in Step.entries) {
-                val on by animateFloatAsState(if (e == s) 1f else 0f, spring(dampingRatio = .7f), label = "dot")
-                Canvas(Modifier.size(lerp(6.dp, 20.dp, on.coerceIn(0f, 1f)), 6.dp)) {
-                    drawRoundRect(if (e.ordinal <= s.ordinal) Ink.Sky else Ink.Navy.copy(.14f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height))
+        Dots(s)
+    }
+}
+
+/** How far the setup is. */
+@Composable
+private fun Dots(s: Step) = Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    for (e in Step.entries) {
+        val on by animateFloatAsState(if (e == s) 1f else 0f, spring(dampingRatio = .7f), label = "dot")
+        Canvas(Modifier.size(lerp(6.dp, 20.dp, on.coerceIn(0f, 1f)), 6.dp)) {
+            drawRoundRect(if (e.ordinal <= s.ordinal) Ink.Sky else Ink.Navy.copy(.14f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height))
+        }
+    }
+}
+
+/** The nicknames: type one, it becomes a drop; touch a drop, it goes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NameCard(first: List<String>, behind: Backdrop, setup: Boolean, onDone: (List<String>) -> Unit) {
+    var names by remember { mutableStateOf(first) }
+    var text by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    fun add(): List<String> { names = Nickname.read((names + text).joinToString(",")); text = ""; return names }
+    fun done() { val all = add(); focus.clearFocus(); onDone(all) }
+    BackHandler(!setup) { focus.clearFocus(); onDone(first) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        FlowRow(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = .8f, stiffness = 420f)), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in names) key(n) {
+                Row(
+                    Modifier.height(42.dp).glass(behind, CircleShape, Ink.Sky.copy(.72f), bend = 10.dp).semantics { role = Role.Button; contentDescription = "Enlever $n"; onClick { names = names - n; true } }
+                        .pointerInput(n) { detectTapGestures { names = names - n } }.padding(start = 17.dp, end = 13.dp),
+                    Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
+                ) {
+                    BasicText(n, style = Label.copy(fontSize = 15.sp, color = Color.White))
+                    Canvas(Modifier.size(9.dp)) { for ((a, b) in listOf(Offset.Zero to Offset(size.width, size.height), Offset(size.width, 0f) to Offset(0f, size.height))) drawLine(Color.White.copy(.85f), a, b, 1.8.dp.toPx(), StrokeCap.Round) }
                 }
             }
         }
+        if (names.isNotEmpty()) Spacer(Modifier.height(12.dp))
+        if (names.size < Nickname.MOST) {
+            BasicTextField(
+                text, { t -> if (t.lastOrNull() in listOf(',', '\n')) { text = t.dropLast(1); add() } else text = t.take(Nickname.LONGEST) }, Modifier.fillMaxWidth().semantics { contentDescription = "Pseudo" },
+                textStyle = Label.copy(textAlign = TextAlign.Center), singleLine = true, cursorBrush = SolidColor(Ink.Sky),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions { if (text.isBlank()) done() else add() },
+                decorationBox = { field ->
+                    Box(Modifier.fillMaxWidth().height(58.dp).glass(behind, CircleShape, Color.White.copy(.62f), blur = 6.dp, bend = 12.dp).padding(horizontal = 24.dp), Alignment.Center) {
+                        if (text.isEmpty()) BasicText(if (names.isEmpty()) "Un pseudo" else "Un autre", style = Label.copy(color = Ink.Soft.copy(.7f), fontWeight = FontWeight.Medium))
+                        field()
+                    }
+                },
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        val label = if (names.isEmpty() && text.isBlank()) (if (setup) "Passer" else "Aucun") else "Continuer"
+        GlassButton(behind, Modifier.fillMaxWidth().height(62.dp), label = label, onClick = ::done) { BasicText(label, style = Label) }
+        if (setup) { Spacer(Modifier.height(20.dp)); Dots(Step.NAME) }
     }
 }
 
@@ -167,10 +237,11 @@ private fun Reading(lesson: Lesson, at: Int) {
         at to over, Modifier.fillMaxWidth().heightIn(min = 64.dp), contentAlignment = Alignment.Center,
         transitionSpec = { (fadeIn(tween(300, 90)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(140)) }, label = "line",
     ) { (i, end) ->
-        BasicText(when (end) { true -> "Je te reconnais"; false -> "Micro occupé"; null -> Lesson.LINES.getOrNull(i)?.let { "« ${it.text} »" } ?: "Un instant…" }, Modifier.fillMaxWidth(), style = Title)
+        BasicText(when (end) { true -> "Je te reconnais"; false -> "Micro occupé"; null -> lesson.lines.getOrNull(i)?.let { "« ${it.text} »" } ?: "Un instant…" }, Modifier.fillMaxWidth(), style = Title)
     }
     Spacer(Modifier.height(8.dp))
-    BasicText(if (over != null || at >= Lesson.LINES.size) "" else if (retry) "Encore une fois" else "Lis à voix haute", style = if (retry) Small.copy(color = Ink.Blue, fontWeight = FontWeight.Medium) else Small)
+    val vague by lesson.vague.collectAsState()
+    BasicText(if (over == true && vague != null) "« $vague » est dur à entendre" else if (over != null || at >= lesson.lines.size) "" else if (retry) "Encore une fois" else "Lis à voix haute", style = if (retry) Small.copy(color = Ink.Blue, fontWeight = FontWeight.Medium) else Small)
 }
 
 /** One drop per line, which fills while Navi hears it. */
@@ -182,8 +253,8 @@ private fun Progress(lesson: Lesson?, stop: () -> Unit) {
     val at = last?.at?.collectAsState()?.value ?: return
     val part by animateFloatAsState(last!!.part.collectAsState().value, spring(stiffness = 300f), label = "part")
     Column(Modifier.fillMaxWidth().padding(bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (i in Lesson.LINES.indices) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (last!!.lines.size > 12) 4.dp else 6.dp)) {
+            for (i in last!!.lines.indices) {
                 val wide by animateFloatAsState(if (i == at) 2.4f else 1f, spring(dampingRatio = .7f), label = "wide")
                 Canvas(Modifier.weight(wide.coerceAtLeast(.5f)).height(8.dp)) {
                     val r = androidx.compose.ui.geometry.CornerRadius(size.height)
@@ -200,7 +271,7 @@ private fun Progress(lesson: Lesson?, stop: () -> Unit) {
 }
 
 @Composable
-private fun BoxScope.Sheet(open: Boolean, behind: Backdrop, vault: Vault, close: () -> Unit, onVoice: (mine: Boolean) -> Unit, onKey: suspend (String) -> String?) {
+private fun BoxScope.Sheet(open: Boolean, behind: Backdrop, vault: Vault, close: () -> Unit, onVoice: (mine: Boolean) -> Unit, onNames: () -> Unit, onAssist: () -> Unit, assistant: () -> Boolean, onKey: suspend (String) -> String?) {
     val scope = rememberCoroutineScope()
     val paste = rememberPaste()
     var voice by remember { mutableStateOf(vault.voice) }
@@ -227,6 +298,10 @@ private fun BoxScope.Sheet(open: Boolean, behind: Backdrop, vault: Vault, close:
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Ma voix", mine, Modifier.weight(1f)) { onVoice(true) }
                 Chip("Tout le monde", !mine, Modifier.weight(1f)) { if (mine) onVoice(false) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Pseudos", remember(open) { vault.names.isNotEmpty() }, Modifier.weight(1f), onNames)
+                Chip("Bouton on/off", remember(open) { assistant() }, Modifier.weight(1f), onAssist)
             }
             Chip(note, false, Modifier.fillMaxWidth()) { scope.launch { note = "Un instant…"; note = onKey(paste()) ?: "Clé enregistrée" } }
         }

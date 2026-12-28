@@ -7,7 +7,10 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
 import android.util.Log
+import app.navinow.core.Calls
+import app.navinow.core.Cue
 import app.navinow.core.Gain
+import app.navinow.core.Nickname
 import app.navinow.core.Voiceprint
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -69,13 +72,32 @@ class Listener(context: Context) {
 /**
  * The single microphone loop. Asleep, audio only reaches the on-device spotter; it is handed to [onPcm] only
  * while [streaming] is on, that is after the wake word said by the owner, once Navi has learnt their voice.
+ * The [names] the user gave Navi work like the wake word: [scribe] looks for them at the start of each sentence, on the phone too.
  */
-class Ear(private val context: Context, private val print: Voiceprint?, private val onWake: (preroll: List<ShortArray>) -> Unit, private val onPcm: (ShortArray, Float, Boolean) -> Unit) {
+class Ear(private val context: Context, private val print: Voiceprint?, names: List<Nickname>, private val scribe: Scribe, private val onWake: (preroll: List<ShortArray>) -> Unit, private val onPcm: (ShortArray, Float, Boolean) -> Unit) {
     @Volatile var streaming = false
     @Volatile private var alive = false
     private var thread: Thread? = null
     private var listener: Listener? = null
     private var almost = 0L
+
+    /** A name was called: the number of the chunk where the call starts, and of the one after it. */
+    private class Called(val from: Long, val next: Long)
+    private val calls = if (names.isEmpty()) null else Calls(names)
+    @Volatile private var called: Called? = null
+
+    /** Looks for a name in [clip], which ends with chunk number [end]. */
+    private fun look(calls: Calls, clip: List<ShortArray>, end: Long) = scribe.read(clip) { r ->
+        val words = calls.find(r.text); val last = if (words > 0) Calls.end(r.tokens, words) else -1
+        if (last >= 0) {
+            val from = end - clip.size
+            // The name is over a moment after its last token starts. What follows belongs to the request.
+            val over = r.times[last] + if (last < r.tokens.size - 1) .1f else .25f
+            called = Called(from, (from + (over * 1000 / CHUNK_MS).toLong()).coerceIn(from, end))
+            Log.i(TAG, "called: ${r.text}")
+        }
+        last >= 0
+    }
 
     /** How much [clip] sounds like the owner, null when no voice was learnt. Only called on this thread. */
     private fun likeness(clip: List<ShortArray>): Float? =
@@ -116,7 +138,8 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
         val spotter = try { Spotter(context) } catch (e: Throwable) { Log.e(TAG, "wake engine", e); alive = false; return }
         listener = if (print == null) null else runCatching { Listener(context) }.onFailure { Log.e(TAG, "voice engine", it) }.getOrNull()
         val chunk = ShortArray(CHUNK)
-        val history = ArrayDeque<ShortArray>()
+        val history = ArrayDeque<ShortArray>(); var count = 0L
+        val cue = Cue(CHUNK_MS)
         while (alive) {
             // Muted, the microphone is not merely ignored: it is given back to Android, whose green dot goes out.
             if (Navi.muted.value) { Navi.micBlocked.value = false; sleep(80); continue }
@@ -146,12 +169,19 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
                 if (Navi.micBlocked.value != blocked) Navi.micBlocked.value = blocked
 
                 history.addLast(pcm)
-                if (history.size > 28) history.removeFirst()
+                if (history.size > KEPT) history.removeFirst()
+                count++
 
                 // In silence the engine rests, which is most of the day: that is what spares the battery.
                 floor = if (rms < floor) floor * .8f + rms * .2f else min(floor * 1.004f + .05f, 3000f)
                 val loud = rms > max(30f, floor * 1.35f)
-                if (streaming) onPcm(pcm, rms, rms > max(80f, floor * 1.9f)) else if (Navi.looking.value) Navi.level.value = loudness(rms, floor)
+                val voiced = rms > max(80f, floor * 1.9f)
+                if (streaming) onPcm(pcm, rms, voiced) else if (Navi.looking.value) Navi.level.value = loudness(rms, floor)
+                if (calls != null) {
+                    if (streaming) { cue.reset(); called = null } else cue.feed(pcm, voiced)?.let { look(calls, it, count) }
+                    val c = called; called = null
+                    if (c != null && owner(history.takeLast((count - c.from).toInt()))) { spotter.restart(); onWake(history.takeLast((count - c.next).toInt())); continue }
+                }
                 val before = hang
                 hang = if (loud) 1200 / CHUNK_MS else max(0, hang - 1)
                 if (hang == 0) { if (before > 0) spotter.restart(); continue }
@@ -160,6 +190,7 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
             }
             runCatching { rec.stop() }
             rec.release()
+            cue.reset(); called = null
             if (Navi.muted.value) { history.clear(); spotter.restart(); Navi.level.value = 0f }
             else if (alive) sleep(300)
         }
@@ -176,6 +207,8 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
         const val CHUNK = RATE * CHUNK_MS / 1000
         /** The spotter fires about 0.2 s after "now": this much audio already belongs to the request. */
         private const val PREROLL_MS = 256
+        /** How many chunks are remembered: a name and what follows it, while it is being read. */
+        private const val KEPT = 70
 
         /** Sound played instead of the microphone, only by the tests. */
         @Volatile var replay: ConcurrentLinkedQueue<ShortArray>? = null

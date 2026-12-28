@@ -43,7 +43,7 @@ class MicService : Service() {
             return Notification.Builder(c, "navi")
                 .setSmallIcon(Icon.createWithResource(c, R.drawable.ic_boat))
                 .setColor(0xFF46B4F7.toInt())
-                .setContentTitle(if (muted) "Micro coupé" else "Dis « Navi now »")
+                .setContentTitle(if (muted) "Micro coupé" else "Dis « ${Navi.call.value} »")
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_boat), if (muted) "Rallumer le micro" else "Couper le micro",
                     PendingIntent.getService(c, 1, Intent(c, MicService::class.java).setAction(TOGGLE), PendingIntent.FLAG_IMMUTABLE)).build())

@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 class Assistant(private val service: NaviService, private val phone: Phone, private val vault: Vault, private val scribe: Scribe) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val speaker = Speaker(service)
-    private val ear = Ear(service, vault.print, ::woken, ::pcm)
+    private val ear = Ear(service, vault.print, vault.names, scribe, ::woken, ::pcm)
     private val gate = Gate(Ear.CHUNK_MS, { ear.mine(it, easy = System.currentTimeMillis() - wokenAt < 10_000) }, ::send)
     private val overlay = Overlay(service, vault, ::halt) { service.mute(!Navi.muted.value, talk = true) }
     private val power = service.getSystemService(PowerManager::class.java)
@@ -139,7 +139,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
 
     // ---- Conversation
 
-    /** Called by the wake word, or by a tap on the boat in the app. */
+    /** Called by the wake word or a nickname, by a tap on the boat in the app, or by the power button. */
     fun wake() {
         if (Navi.muted.value) return service.mute(false, talk = true)
         buzz()
@@ -175,7 +175,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         val key = vault.key() ?: return run { close(); speakLocally("Ajoute ta clé API dans l'appli.") }
         synchronized(lock) { ready = false }
         val locale = Locale.getDefault()
-        val prompt = Prompts.voice(locale.getDisplayLanguage(Locale.ENGLISH), SimpleDateFormat("EEEE d MMMM yyyy HH:mm", Locale.ENGLISH).format(Date()))
+        val prompt = Prompts.voice(locale.getDisplayLanguage(Locale.ENGLISH), SimpleDateFormat("EEEE d MMMM yyyy HH:mm", Locale.ENGLISH).format(Date()), vault.names.map { it.name })
         lateinit var v: Voice
         v = Voice(key, VOICE_MODELS[model], vault.voice, prompt, object : Voice.Listener {
             override fun onReady() {

@@ -25,6 +25,10 @@ object Navi {
     val stranger = MutableStateFlow(0)
     /** The user turned the microphone off. */
     val muted = MutableStateFlow(false)
+    /** What to say to call Navi: the first nickname, if there is one. */
+    val call = MutableStateFlow(WAKE)
+    fun named(vault: Vault) { call.value = vault.names.firstOrNull()?.name ?: WAKE }
+    const val WAKE = "Navi now"
     val heard = MutableStateFlow("")
     /** What is being said right now, before Google sends its own version. */
     val draft = MutableStateFlow("")

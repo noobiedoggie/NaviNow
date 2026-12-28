@@ -2,6 +2,7 @@ package app.navinow.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
@@ -38,8 +39,28 @@ class Boat {
     private val cloth = Brush.linearGradient(listOf(Color.White, Color(0xFFEAF6FF)), Offset(36f, 34f), Offset(52f, 62f))
     private val shine = Brush.horizontalGradient(0f to Color.White.copy(.15f), .3f to Color.White, .7f to Color.White.copy(.9f), 1f to Color.White.copy(.15f), startX = 0f, endX = 108f)
 
-    /** Draws the square filling the current size. [clear] lets what is behind show through the sky (0 to 1). */
-    fun DrawScope.paint(water: Water, t: Float, clear: Float = 0f) {
+    private val film = Paint()
+    private var faded = 0f
+
+    /** Draws the square filling the current size. [clear] lets what is behind show through the sky, [grey] turns it black and white (0 to 1). */
+    fun DrawScope.paint(water: Water, t: Float, clear: Float = 0f, grey: Float = 0f) {
+        if (grey < .01f) return colours(water, t, clear)
+        if (grey != faded) { faded = grey; film.colorFilter = ColorFilter.colorMatrix(monochrome(grey)) }
+        drawIntoCanvas {
+            it.saveLayer(size.toRect(), film)
+            colours(water, t, clear)
+            it.restore()
+        }
+    }
+
+    /** Colours fade, and light and dark part: grey alone would look dull, not switched off. */
+    private fun monochrome(k: Float) = ColorMatrix().apply {
+        setToSaturation(1f - k)
+        val c = 1f + .5f * k; val o = -58f * k
+        for (r in 0..2) { for (i in 0..2) this[r, i] *= c; this[r, 4] = o }
+    }
+
+    private fun DrawScope.colours(water: Water, t: Float, clear: Float) {
         val k = size.minDimension / 108f
         withTransform({ scale(k, k, Offset.Zero) }) {
             drawPath(outer, Color.White, .94f - .22f * clear)

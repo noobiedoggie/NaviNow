@@ -14,10 +14,15 @@ import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * Writes what the user says while they say it, on the phone itself: Google only sends the words once the sentence is over.
- * What it writes is only shown. Navi acts on what Google heard.
+ * What it writes is only shown. Navi acts on what Google heard. Between conversations, it looks for Navi's nicknames.
  */
 class Scribe(private val context: Context) {
-    private val inbox = LinkedBlockingQueue<ShortArray>()
+    /** What was read in a clip, and when each token was said, in seconds from its start. */
+    class Reading(val text: String, val tokens: List<String>, val times: List<Float>)
+    private class Clip(val sound: List<ShortArray>, val leads: List<Float>, val use: (Reading) -> Boolean)
+
+    /** Live sound, or a [Clip]. */
+    private val inbox = LinkedBlockingQueue<Any>()
     @Volatile private var alive = true
     @Volatile private var fresh = false
     private val thread = Thread({ loop() }, "navi-scribe").apply { start() }
@@ -25,7 +30,11 @@ class Scribe(private val context: Context) {
     fun feed(pcm: ShortArray) { if (alive) inbox.add(pcm) }
 
     /** Forgets what was said and starts a new line. */
-    fun restart() { fresh = true; inbox.clear(); Navi.draft.value = "" }
+    fun restart() { fresh = true; inbox.removeIf { it is ShortArray }; Navi.draft.value = "" }
+
+    /** Reads a short clip up to twice, or in every way it can when [all] is on, until [use] has what it wants. [use] runs on the reader's thread. False when there is no reader. */
+    fun read(clip: List<ShortArray>, all: Boolean = false, use: (Reading) -> Boolean): Boolean =
+        alive && inbox.add(Clip(clip, if (all) listOf(.3f, 1f, .7f, 0f) else listOf(.3f, 1f), use))
 
     fun release() { alive = false; thread.interrupt() }
 
@@ -47,7 +56,9 @@ class Scribe(private val context: Context) {
         fun open() = listOf(engine.createStream(), engine.createStream().also { it.acceptWaveform(FloatArray(Ear.RATE * 64 / 100), Ear.RATE) })
         var readers: List<OnlineStream> = open()
         while (alive) {
-            val pcm = try { inbox.take() } catch (_: InterruptedException) { break }
+            val next = try { inbox.take() } catch (_: InterruptedException) { break }
+            if (next is Clip) { read(engine, next); continue }
+            val pcm = next as ShortArray
             if (fresh) { fresh = false; readers.forEach { it.release() }; readers = open(); draft.clear() }
             val x = Ear.floats(listOf(pcm))
             readers.forEachIndexed { i, s ->
@@ -63,5 +74,21 @@ class Scribe(private val context: Context) {
         }
         readers.forEach { it.release() }
         engine.release()
+    }
+
+    /** A word on its own is hard to make out. Heard after a longer silence, it falls elsewhere in the engine's steps and may come out better. */
+    private fun read(engine: OnlineRecognizer, clip: Clip) {
+        val x = Ear.floats(clip.sound)
+        for (lead in clip.leads) {
+            val s = engine.createStream()
+            val r = try {
+                s.acceptWaveform(FloatArray((lead * Ear.RATE).toInt()), Ear.RATE)
+                s.acceptWaveform(x, Ear.RATE)
+                s.acceptWaveform(FloatArray(Ear.RATE * 13 / 10), Ear.RATE)
+                while (engine.isReady(s)) engine.decode(s)
+                engine.getResult(s)
+            } finally { s.release() }
+            if (clip.use(Reading(r.text, r.tokens.toList(), r.timestamps.map { it - lead }))) return
+        }
     }
 }

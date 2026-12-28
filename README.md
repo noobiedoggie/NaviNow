@@ -7,9 +7,11 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 </div>
 
 - **Il t'entend** : le mot de réveil est reconnu sur le téléphone, sans rien envoyer.
+- **Il a le nom que tu veux** : donne-lui un ou plusieurs pseudos, il répond aussi à ceux-là.
 - **Il te reconnaît** : tu lis quelques phrases à l'installation, puis il ne répond plus qu'à ta voix. Tout reste sur le téléphone.
 - **Tu te lis** : ce que tu dis s'écrit sous le bateau pendant que tu parles.
-- **Tu coupes le micro** : le bouton micro, à côté du carré, dans l'appli ou dans la notification, l'éteint pour de vrai.
+- **Tu coupes le micro** : tiens le bateau, puis relâche. Il passe en noir et blanc et le micro s'éteint pour de vrai. Pareil pour le rallumer.
+- **Il remplace l'assistant** : maintiens le bouton on/off du téléphone, c'est Navi qui s'ouvre.
 - **Il parle** : la conversation passe par Gemini Live, en temps réel.
 - **Il agit** : il regarde l'écran, touche, écrit, fait défiler, ouvre des applis et des sites. Tu vois sa souris aller et cliquer.
 - **Il insiste** : une appli se cherche d'abord sur le téléphone, puis dans le magasin, puis sur le web. Si une méthode échoue, il en essaie une autre.
@@ -26,7 +28,7 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 ## Ta clé et tes données
 
 - La clé est chiffrée par le coffre matériel d'Android et n'est envoyée qu'à Google. Ce dépôt et l'APK publié n'en contiennent aucune.
-- Le micro n'est transmis à Google qu'après « Navi now ». L'écran ne l'est que pendant une tâche.
+- Le micro n'est transmis à Google qu'après « Navi now », un de tes pseudos ou le bouton on/off. L'écran ne l'est que pendant une tâche.
 - Ta voix apprise n'est qu'une suite de nombres, chiffrée sur le téléphone. Les enregistrements ne sont pas gardés. C'est un confort, pas un verrou : une voix proche, ou une copie de la tienne, peut passer.
 - Navi ne tape jamais tes mots de passe, et demande avant de payer, publier ou supprimer.
 

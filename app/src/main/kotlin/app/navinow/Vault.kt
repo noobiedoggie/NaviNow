@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.navinow.core.Nickname
 import app.navinow.core.Voiceprint
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -22,6 +23,23 @@ class Vault(private val context: Context) {
     var muted: Boolean
         get() = prefs.getBoolean("muted", false)
         set(v) = prefs.edit().putBoolean("muted", v).apply()
+
+    /** The names the user calls Navi, besides "Navi now". */
+    var names: List<Nickname>
+        get() = prefs.getString("names", null)?.split('\n')?.filter { it.isNotBlank() }?.map(Nickname::decode).orEmpty()
+        set(v) = prefs.edit().putString("names", v.joinToString("\n") { it.encode() }).apply()
+
+    /** Names were added that the user has not said aloud yet. */
+    var unsaid: Boolean
+        get() = prefs.getBoolean("unsaid", false)
+        set(v) = prefs.edit().putBoolean("unsaid", v).apply()
+
+    /** Keeps what was learnt about the names that stay. */
+    fun rename(to: List<String>) {
+        val old = names.associateBy { it.name }
+        names = to.map { old[it] ?: Nickname(it) }
+        unsaid = to.isNotEmpty() && (unsaid || to.any { it !in old })
+    }
 
     var voice: String
         get() = prefs.getString("voice", null) ?: VOICES.first().first

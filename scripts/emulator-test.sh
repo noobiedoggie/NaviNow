@@ -3,10 +3,13 @@
 set -u
 APK=$1; P=app.navinow; mkdir -p out; fails=0
 shot() { adb exec-out screencap -p > "out/$1.png"; }
-hook() { # name, argument, expected pattern, timeout
+ask() { # name, argument, timeout
   adb logcat -c; adb shell "am broadcast -n $P/.TestHooks --es do '$1' --es arg '$2'" > /dev/null
-  for _ in $(seq "${4:-30}"); do sleep 1; adb logcat -d -s NaviTest:I | grep -q "$1 =>" && break; done
+  for _ in $(seq "$3"); do sleep 1; adb logcat -d -s NaviTest:I | grep -q "$1 =>" && break; done
   sleep 1; adb logcat -d -s NaviTest:I | sed 's/^.*NaviTest: //' > out/last.txt; cat out/last.txt >> out/log.txt
+}
+hook() { # name, argument, expected pattern, timeout, how many times to ask before giving up
+  for _ in $(seq "${5:-1}"); do ask "$1" "$2" "${4:-30}"; grep -qE "$3" out/last.txt && break; sleep 1; done
   if grep -qE "$3" out/last.txt; then echo "PASS  $1 $2"; else echo "FAIL  $1 $2"; head -c 3000 out/last.txt; echo "-- before"; tail -n 45 out/log.txt | cut -c1-160; adb logcat -d -b crash | grep -E "Process:|Exception|Error" | head -5; fails=$((fails+1)); fi
 }
 # Touches a text of the app itself. Its water never stops moving, so uiautomator cannot be used: positions, in thousandths.
@@ -28,21 +31,32 @@ for _ in 1 2 3; do
   adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$P" && break
   echo "NOTE  Android closed the app at its first frame, opening it again"
 done
-shot 1-setup
+# The nicknames come first: typed, then kept. Enter adds one, and moves on once there is nothing to add.
+shot 1-setup; read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
+press 500 771; sleep 2; adb shell input text Capitaine; sleep 1; adb shell input keyevent ENTER; sleep 2; shot 1b-setup-name; adb shell input keyevent ENTER; sleep 2; shot 1c-setup-key
+hook names "" "names=Capitaine\[\] unsaid=true call=Capitaine"
 hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-voice
-read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
-hook who "" "iapetus_00=false iapetus_09=false leda_00=false leda_09=false orus_09=true orus_10=true" 60
+hook who "" "iapetus_00=false iapetus_09=false leda_00=false leda_09=false leda_14=false orus_09=true orus_10=true .*orus_14=true" 60
 # The owner reads the lines, a stranger tries to slip in: Navi asks again and learns only the owner.
 press 500 833; sleep 2; shot 2a-lesson
 hook hear "orus_00,orus_01" "playing"; sleep 2; shot 2b-lesson; sleep 5; hook print "" "learnt=false"
-hook hear "orus_02,orus_05,leda_09,orus_06,orus_03,orus_07,orus_08,orus_04" "playing"; sleep 8; shot 2c-lesson; sleep 9; shot 2d-lesson
-said "voice learnt" "learns the voice" 45; shot 2e-learnt
-hook print "" "learnt=true"; sleep 2; shot 2f-setup-control
+hook hear "orus_02,orus_05,leda_09,orus_06,orus_11,orus_07,orus_12,orus_08,orus_13" "playing"; sleep 8; shot 2c-lesson; sleep 9; shot 2d-lesson
+said "voice learnt" "learns the voice" 60; shot 2e-learnt
+hook print "" "learnt=true"; hook names "" "names=Capitaine\[.*unsaid=false"; sleep 2; shot 2f-setup-control
 adb shell settings put secure enabled_accessibility_services $P/$P.NaviService
 adb shell settings put secure accessibility_enabled 1; sleep 4; true
 hook state "" "connected=true"
 hook spot "" "no_1=false no_2=false no_3=false yes_1=true yes_2=true yes_3=true yes_4=true" 60
-adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb shell am start -n $P/.MainActivity; sleep 4; shot 3-home
+adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb shell am start -n $P/.MainActivity; sleep 4; shot 3a-setup-assist
+# Its button opens a page where Navi can be chosen. Here the choice is made for the user, the way that page does it.
+press 500 833; sleep 4; shot 3b-assist-page; adb shell cmd role add-role-holder android.app.role.ASSISTANT $P 0; sleep 2
+who=$(adb shell cmd role get-role-holders android.app.role.ASSISTANT; adb shell settings get secure assistant)
+if echo "$who" | grep -q "AssistActivity"; then echo "PASS  can be the assistant of the phone"; else echo "FAIL  can be the assistant of the phone: $who"; fails=$((fails+1)); fi
+adb shell am start -n $P/.MainActivity; sleep 4; shot 3-home
+# The boat of the app, held then let go: no microphone, no colours. Again: both are back.
+hold() { adb shell input swipe "$1" "$2" "$1" "$2" 900; }
+hold $((W/2)) $((H*385/1000)); sleep 2; hook state "" "muted=true recording=0"; shot 3c-home-muted
+hold $((W/2)) $((H*385/1000)); sleep 2; hook state "" "muted=false recording=1"
 # Who is slow, the app's own thread or the emulator's software graphics?
 adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|95th|Slow|gpu percentile" | tr -s ' ' | tr '\n' ';'; echo
 hook state "" "phase=ASLEEP assistant=true"
@@ -53,7 +67,7 @@ adb shell input keyevent HOME; sleep 2
 hook script "open_app|Settings;tap|Network;press|back;scroll|down;done|" "Outcome\(success=true" 60; shot 5-driven
 hook see "" "nodes=[1-9][0-9]*.* jpeg=[1-9]"
 hook script "open_app|Settings;tap|Search;wait|;wait|;type_text|wifi;done|" "Outcome\(success=true" 60; sleep 1; shot 6-typed
-sleep 5; hook see "" "wifi"
+sleep 3; hook see "" "wifi" 30 5
 # Apps come before websites: Navi knows which ones are there. This emulator has no store: it must say so and carry on.
 hook apps "" "Settings"; hook script "open_app|Vinted;open_store|Vinted;done|" "Outcome\(success=true" 40
 adb logcat -d -s NaviTest:I | grep -c action | sed 's/^/actions: /'
@@ -85,16 +99,24 @@ sleep 12; hook state "" "phase=ASLEEP assistant=true"
 # Only the owner wakes Navi. Then Google stays silent: Navi must let a long sentence finish, say it did not understand, and stay.
 state() { adb logcat -c; adb shell "am broadcast -n $P/.TestHooks --es do state" > /dev/null; sleep 1; adb logcat -d -s NaviTest:I | grep -oE "phase=[A-Z]+"; }
 mark; hook hear "leda_00,iapetus_00" "playing"; said "voice -?0" "hears a stranger say Navi now" 8; sleep 3; hook state "" "phase=ASLEEP assistant=true"
-mark; hook hear "orus_00,orus_10" "playing"; sleep 4; shot b1-owner; hook state "" "phase=LISTENING.*text=\|Je voudrais que tu"; sleep 4; shot b1-text; hook state "" "phase=LISTENING.*param.tres du t.l.phone.*page r.seau"
+rest() { for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; }
+# The nickname, said by someone else, then by the owner in the same breath as the request: only the request is left.
+hook called "orus_12,orus_14" "orus_12=true.*orus_14=true"
+mark; hook hear "leda_14" "playing"; said "called: " "hears a stranger say the nickname" 12; sleep 3; hook state "" "phase=ASLEEP assistant=true"
+mark; hook hear "orus_14" "playing"; said "called: " "hears the nickname" 12; hook state "" "phase=LISTENING.*text=\|Ouvre la" 30 8; shot b0-nickname; rest
+mark; hook hear "orus_00,orus_10" "playing"; sleep 4; shot b1-owner; hook state "" "phase=LISTENING.*text=\|Je voudrais que tu" 30 6; sleep 3; shot b1-text; hook state "" "phase=LISTENING.*param.tres du t.l.phone.*page r.seau" 30 8
 said "says again" "says it did not understand" 25; shot b2-again
 sleep 2; hook state "" "phase=(LISTENING|SPEAKING)"
-for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP assistant=true"
-# The microphone button: one touch and Android itself no longer sees Navi listening. Another, and the conversation goes on.
-hook button "" "at [0-9]"; read -r _ _ _ X Y < <(grep "button =>" out/last.txt); echo "button at $X $Y"
-hook wake "" "awake"; sleep 1.5; adb shell input tap $X $Y; sleep 1; hook state "" "phase=MUTED.* muted=true recording=0"; shot c1-muted
+rest; hook state "" "phase=ASLEEP assistant=true"
+# Whatever calls the assistant of the phone calls Navi: first the way Android does it, then the power button itself, held.
+adb shell input keyevent KEYCODE_ASSIST; hook state "" "phase=LISTENING" 30 5; shot b3-assist; rest
+adb shell settings put global power_button_long_press 5; adb shell input keyevent --longpress KEYCODE_POWER; hook state "" "phase=LISTENING" 30 5; shot b4-power; rest
+# The square held, then let go: Android itself no longer sees Navi listening. Again, and the conversation goes on.
+hook square "" "at [0-9]"; read -r _ _ _ X Y < <(grep "square =>" out/last.txt); echo "square at $X $Y"
+hook wake "" "awake"; sleep 1.5; hold $X $Y; sleep 1; hook state "" "phase=MUTED.* muted=true recording=0"; shot c1-muted
 sleep 12; hook state "" "phase=MUTED.* muted=true recording=0"; adb shell cmd statusbar expand-notifications; sleep 2; shot c2-notification; adb shell cmd statusbar collapse; sleep 1
-adb shell input tap $X $Y; sleep 2; hook state "" "phase=(LISTENING|THINKING|SPEAKING).* muted=false"; shot c3-back
-for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP"
+hold $X $Y; sleep 2; hook state "" "phase=(LISTENING|THINKING|SPEAKING).* muted=false"; shot c3-back
+rest; hook state "" "phase=ASLEEP"
 hook memory "" "total="; cat out/last.txt
 # No network at all: it says that too.
 kill $G; adb reverse --remove-all; mark; hook wake "" "awake"; said "says offline" "says there is no connection" 20

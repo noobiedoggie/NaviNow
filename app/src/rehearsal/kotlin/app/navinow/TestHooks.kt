@@ -114,9 +114,20 @@ class TestHooks : BroadcastReceiver() {
             "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value} muted=${Navi.muted.value} " +
                 "recording=${c.getSystemService(android.media.AudioManager::class.java).activeRecordingConfigurations.size} text=${Navi.heard.value}|${Navi.draft.value}|"
             "apps" -> withContext(Dispatchers.Default) { s!!.phone.apps().joinToString() }
-            // Where the finger finds the microphone button.
-            "button" -> s!!.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let {
-                val d = Dock(c.resources.displayMetrics.density, 100, Vault(c), androidx.compose.ui.unit.IntSize(it.width(), it.height())).mic(); "at ${d.x.toInt()} ${d.y.toInt()}" }
+            // Where the finger finds the square.
+            "square" -> s!!.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let {
+                val d = Dock(c.resources.displayMetrics.density, 100, Vault(c), androidx.compose.ui.unit.IntSize(it.width(), it.height())).at; "at ${d.x.toInt()} ${d.y.toInt()}" }
+            "names" -> Vault(c).run { "names=${names.joinToString { n -> "${n.name}${n.heard}" }} unsaid=$unsaid call=${Navi.call.value}" }
+            // Is a name recognised in a recording, and how long does it take?
+            "called" -> withContext(Dispatchers.Default) {
+                val calls = app.navinow.core.Calls(listOf(app.navinow.core.Nickname("Capitaine"))); val out = StringBuilder()
+                for (f in arg.split(",")) {
+                    val x = wav(c, "voices/$f.wav"); val done = CompletableDeferred<String>(); val t = System.nanoTime(); var n = 0
+                    s!!.scribe!!.read(listOf(x.copyOf(minOf(x.size, 28800)))) { r -> val w = calls.find(r.text); n++; if (w > 0 || n == 2) done.complete("$f=${w > 0} (${r.text})"); w > 0 }
+                    out.append(withTimeoutOrNull(20_000) { done.await() } ?: "$f=late").append(" %.0f ms ".format((System.nanoTime() - t) / 1e6))
+                }
+                out.toString()
+            }
             "memory" -> android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }.let { "total=${it.totalPss / 1024} MB native=${it.nativePss / 1024} MB" }
             else -> "?"
         }

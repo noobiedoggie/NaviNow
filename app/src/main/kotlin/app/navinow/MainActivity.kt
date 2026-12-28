@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         vault = Vault(this)
         setup = Setup(this, vault)
+        Navi.named(vault)
         missing = setup.missing()
         setContent {
             val connected by Navi.connected.collectAsState()
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
             LifecycleResumeEffect(Unit) { sync(); Navi.looking.value = true; onPauseOrDispose { Navi.looking.value = false; Navi.level.value = 0f } }
             // Xiaomi applies some switches a moment after coming back.
             LaunchedEffect(missing) { while (missing.isNotEmpty()) { delay(700); val m = setup.missing(); if (m != missing) sync() } }
-            LaunchedEffect(lesson) { lesson?.let { it.over.filterNotNull().first(); delay(1700); endLesson() } }
+            LaunchedEffect(lesson) { lesson?.let { it.over.filterNotNull().first(); delay(if (it.vague.value == null) 1700 else 4000); endLesson() } }
             HomeScreen(
                 step = missing.firstOrNull(),
                 blocked = tried >= 1 && missing.firstOrNull() == Step.CONTROL,
@@ -53,6 +54,9 @@ class MainActivity : ComponentActivity() {
                 onSkip = { setup.skip(it); sync() },
                 onVoice = { mine -> if (mine) learn() else { vault.print = null; NaviService.instance?.restart() } },
                 onMute = { NaviService.instance?.mute(it) },
+                onNames = ::rename,
+                onAssist = { setup.open(Step.ASSIST) },
+                assistant = setup::assistant,
                 onStep = ::advance,
                 onUnblock = setup::appInfo,
                 onEnabled = { vault.enabled = it; sync() },
@@ -60,6 +64,13 @@ class MainActivity : ComponentActivity() {
                 onKey = ::checkKey,
             )
         }
+    }
+
+    /** New names are to be said aloud: the lesson comes back for them. */
+    private fun rename(names: List<String>) {
+        if (names != vault.names.map { it.name }) { vault.rename(names); Navi.named(vault); NaviService.instance?.restart() }
+        vault.visit(Step.NAME.name)
+        sync()
     }
 
     /** The microphone goes from the assistant to the lesson, and back. */
