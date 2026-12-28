@@ -12,7 +12,8 @@ import kotlin.math.sqrt
 /** Streams Navi's voice as it is generated. */
 class Speaker(context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    // As media, not as assistant: some phones give assistants a volume of their own, which may be at zero with nothing to show it.
+    private val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
     private val queue = LinkedBlockingDeque<ByteArray>()
     @Volatile private var alive = true
@@ -43,7 +44,12 @@ class Speaker(context: Context) {
                 if (!speaking && track.playState == AudioTrack.PLAYSTATE_PLAYING) { track.pause(); track.flush(); Navi.level.value = 0f; audio.abandonAudioFocusRequest(focus) }
                 continue
             }
-            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) { audio.requestAudioFocus(focus); track.play() }
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                if (!hushing) audio.requestAudioFocus(focus)
+                // Nobody would hear Navi: Android shows its volume bar.
+                if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI) }
+                track.play()
+            }
             played = generation
             var i = 0
             // 40 ms slices keep the animation in step with the voice and let an interruption cut at once.
@@ -66,9 +72,11 @@ class Speaker(context: Context) {
         .setOnAudioFocusChangeListener {}.build() // a listener of its own, or Android takes it for [focus]
     /** Whether music or a video was playing when the conversation started. */
     var music = false; private set
+    @Volatile private var hushing = false
 
     /** Pauses videos and music during a conversation: Navi would listen to them instead of the user. */
     fun silence(on: Boolean) {
+        hushing = on
         if (on) { music = audio.isMusicActive; audio.requestAudioFocus(hush) } else audio.abandonAudioFocusRequest(hush)
     }
 

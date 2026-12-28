@@ -8,8 +8,11 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 
 - **Il t'entend** : le mot de réveil est reconnu sur le téléphone, sans rien envoyer.
 - **Il te reconnaît** : tu lis quelques phrases à l'installation, puis il ne répond plus qu'à ta voix. Tout reste sur le téléphone.
+- **Tu te lis** : ce que tu dis s'écrit sous le bateau pendant que tu parles.
+- **Tu coupes le micro** : le bouton micro, à côté du carré, dans l'appli ou dans la notification, l'éteint pour de vrai.
 - **Il parle** : la conversation passe par Gemini Live, en temps réel.
 - **Il agit** : il regarde l'écran, touche, écrit, fait défiler, ouvre des applis et des sites. Tu vois sa souris aller et cliquer.
+- **Il insiste** : une appli se cherche d'abord sur le téléphone, puis dans le magasin, puis sur le web. Si une méthode échoue, il en essaie une autre.
 - **Il joue** : aux échecs contre un bot, il mène la partie seul, sur le téléphone.
 - **Il flotte** : le carré reste où tu le poses. Déplace-le, l'eau suit. Touche-le pour tout arrêter.
 
@@ -42,3 +45,5 @@ Dis « Navi now ». Demande. Navi le fait sur ton téléphone.
 Helium pilote l'écran. S'il est saturé, Navi passe seul à un modèle plus rapide.
 
 Merci à [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (mot de réveil), [3D-Speaker](https://github.com/modelscope/3D-Speaker) et [WeSpeaker](https://github.com/wenet-e2e/wespeaker) (reconnaissance de la voix) et [backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (verre liquide), sous licence Apache 2.0.
+
+Le texte en direct vient du modèle français communautaire de [Kroko ASR](https://github.com/kroko-ai/kroko-onnx) (Banafo), sous licence CC BY-SA. Le fichier `app/src/main/assets/asr/encoder.bin` en est une version réduite à 4 bits par `scripts/shrink-model.py`, sous la même licence.

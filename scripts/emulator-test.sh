@@ -54,11 +54,15 @@ hook script "open_app|Settings;tap|Network;press|back;scroll|down;done|" "Outcom
 hook see "" "nodes=[1-9][0-9]*.* jpeg=[1-9]"
 hook script "open_app|Settings;tap|Search;wait|;wait|;type_text|wifi;done|" "Outcome\(success=true" 60; sleep 1; shot 6-typed
 sleep 5; hook see "" "wifi"
+# Apps come before websites: Navi knows which ones are there. This emulator has no store: it must say so and carry on.
+hook apps "" "Settings"; hook script "open_app|Vinted;open_store|Vinted;done|" "Outcome\(success=true" 40
+adb logcat -d -s NaviTest:I | grep -c action | sed 's/^/actions: /'
 hook overlay "LISTENING||" "shown"; sleep 4; shot 7a-listening
 # Drag the square with a finger: it must follow, and its water must move.
 adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & D=$!; sleep .75; shot 7b-dragging; wait $D; shot 7c-dropped; sleep 1; shot 7d-moved
 hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-agent-view.jpg
-hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
+hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep .2; shot 8a-writing; sleep 2; shot 8-heard
+hook overlay "MUTED||" "shown"; sleep 1; shot 8b-muted
 hook overlay "ACTING||Lance la partie" "shown"; sleep .4; shot 9-acting
 # The mouse goes and clicks; the square stays where the finger left it.
 hook mouse "$((W*8/10)),$((H*3/10))" "there"; shot 9b-mouse
@@ -81,12 +85,21 @@ sleep 12; hook state "" "phase=ASLEEP assistant=true"
 # Only the owner wakes Navi. Then Google stays silent: Navi must let a long sentence finish, say it did not understand, and stay.
 state() { adb logcat -c; adb shell "am broadcast -n $P/.TestHooks --es do state" > /dev/null; sleep 1; adb logcat -d -s NaviTest:I | grep -oE "phase=[A-Z]+"; }
 mark; hook hear "leda_00,iapetus_00" "playing"; said "voice -?0" "hears a stranger say Navi now" 8; sleep 3; hook state "" "phase=ASLEEP assistant=true"
-mark; hook hear "orus_00,orus_10" "playing"; sleep 3; shot b1-owner; hook state "" "phase=LISTENING"; sleep 5; hook state "" "phase=LISTENING"
+mark; hook hear "orus_00,orus_10" "playing"; sleep 4; shot b1-owner; hook state "" "phase=LISTENING.*text=\|Je voudrais que tu"; sleep 4; shot b1-text; hook state "" "phase=LISTENING.*param.tres du t.l.phone.*page r.seau"
 said "says again" "says it did not understand" 25; shot b2-again
 sleep 2; hook state "" "phase=(LISTENING|SPEAKING)"
 for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP assistant=true"
+# The microphone button: one touch and Android itself no longer sees Navi listening. Another, and the conversation goes on.
+hook wake "" "awake"; sleep 2; hook state "" "phase=LISTENING.* muted=false"; hook button "" "at [0-9]"; read -r _ _ _ X Y < out/last.txt
+adb shell input tap $X $Y; sleep 1; hook state "" "phase=MUTED.* muted=true recording=0"; shot c1-muted
+sleep 12; hook state "" "phase=MUTED.* muted=true recording=0"; adb shell cmd statusbar expand-notifications; sleep 2; shot c2-notification; adb shell cmd statusbar collapse; sleep 1
+adb shell input tap $X $Y; sleep 2; hook state "" "phase=(LISTENING|THINKING|SPEAKING).* muted=false"; shot c3-back
+for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP"
+hook memory "" "total="; cat out/last.txt
 # No network at all: it says that too.
 kill $G; adb reverse --remove-all; mark; hook wake "" "awake"; said "says offline" "says there is no connection" 20
+# A refused key is said aloud by the phone's own voice.
+adb shell am start -n $P/.MainActivity > /dev/null; sleep 2; shot c4-home; mark; hook refused "" "asked"; said "phone voice: true" "the phone can speak by itself" 15
 kill $L; echo "-- navi"; cut -c1-150 out/navi.txt | tail -60
 cat out/google.txt
 

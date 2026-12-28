@@ -43,13 +43,14 @@ private val Small = TextStyle(color = Ink.Soft, fontSize = 14.sp, textAlign = Te
 @Composable
 fun HomeScreen(
     step: Step?, blocked: Boolean, vault: Vault, lesson: Lesson?,
-    onLessonEnd: () -> Unit, onSkip: (Step) -> Unit, onVoice: (mine: Boolean) -> Unit,
+    onLessonEnd: () -> Unit, onSkip: (Step) -> Unit, onVoice: (mine: Boolean) -> Unit, onMute: (Boolean) -> Unit,
     onStep: (Step) -> Unit, onUnblock: () -> Unit, onEnabled: (Boolean) -> Unit, onWake: () -> Unit, onKey: suspend (String) -> String?,
 ) {
     val clock = rememberClock()
     val behind = rememberLayerBackdrop()
     val phase by Navi.phase.collectAsState()
     val mute by Navi.micBlocked.collectAsState()
+    val muted by Navi.muted.collectAsState()
     val level = animateFloatAsState((lesson?.level ?: Navi.level).collectAsState().value, spring(stiffness = 400f), label = "level")
     val strangers by Navi.stranger.collectAsState()
     var stranger by remember { mutableStateOf(false) }
@@ -97,7 +98,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(44.dp))
             if (lesson != null) Reading(lesson, at) else AnimatedContent(
-                when { step != null -> ""; !enabled -> "En pause"; phase == Phase.OFF || mute -> "Micro occupé"; phase == Phase.LISTENING -> "Je t'écoute"; stranger -> "Voix non reconnue"; else -> "Dis « Navi now »" },
+                when { step != null -> ""; !enabled -> "En pause"; muted -> "Micro coupé"; phase == Phase.OFF || mute -> "Micro occupé"; phase == Phase.LISTENING -> "Je t'écoute"; stranger -> "Voix non reconnue"; else -> "Dis « Navi now »" },
                 transitionSpec = { (fadeIn(tween(300, 90)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(140)) }, label = "state",
             ) { BasicText(it, style = Title) }
             Spacer(Modifier.weight(1f))
@@ -114,6 +115,10 @@ fun HomeScreen(
             }
         }
 
+        AnimatedVisibility(live, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+            val off by animateFloatAsState(if (muted) 1f else 0f, spring(dampingRatio = .7f, stiffness = 420f), label = "off")
+            GlassButton(behind, Modifier.size(48.dp), tint = lerp(Color.White.copy(.28f), Ink.Navy.copy(.86f), off.coerceIn(0f, 1f)), label = if (muted) "Rallumer le micro" else "Couper le micro", onClick = { onMute(!muted) }) { MicIcon(off) }
+        }
         AnimatedVisibility(step == null && lesson == null, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(18.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
             GlassButton(behind, Modifier.size(48.dp), label = "Réglages", onClick = { settings = true }) { Sliders() }
         }

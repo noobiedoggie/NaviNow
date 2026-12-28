@@ -13,6 +13,8 @@ class Gate(private val chunkMs: Int, private val mine: (List<ShortArray>) -> Boo
     private val held = ArrayList<Pair<ShortArray, Boolean>>()
     private var said = 0
     private var still = 0
+    /** Someone else is speaking. */
+    val foreign get() = state == State.OTHER
 
     /** The owner was just recognised: what follows is theirs until they pause. */
     fun trust() { reset(); state = State.MINE }

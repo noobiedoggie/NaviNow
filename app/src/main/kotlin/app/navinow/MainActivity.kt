@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
                 onLessonEnd = ::endLesson,
                 onSkip = { setup.skip(it); sync() },
                 onVoice = { mine -> if (mine) learn() else { vault.print = null; NaviService.instance?.restart() } },
+                onMute = { NaviService.instance?.mute(it) },
                 onStep = ::advance,
                 onUnblock = setup::appInfo,
                 onEnabled = { vault.enabled = it; sync() },

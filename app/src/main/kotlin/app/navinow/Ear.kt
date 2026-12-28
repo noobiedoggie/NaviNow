@@ -118,6 +118,8 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
         val chunk = ShortArray(CHUNK)
         val history = ArrayDeque<ShortArray>()
         while (alive) {
+            // Muted, the microphone is not merely ignored: it is given back to Android, whose green dot goes out.
+            if (Navi.muted.value) { Navi.micBlocked.value = false; sleep(80); continue }
             val rec = runCatching {
                 AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                     max(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), CHUNK * 2 * 8))
@@ -132,7 +134,7 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
             var floor = 200f
             var hang = 0
             var mute = 0
-            while (alive) {
+            while (alive && !Navi.muted.value) {
                 val n = rec.read(chunk, 0, CHUNK)
                 if (n <= 0) break
                 val pcm = replay?.poll() ?: chunk.copyOf(n)
@@ -158,7 +160,8 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
             }
             runCatching { rec.stop() }
             rec.release()
-            if (alive) sleep(300)
+            if (Navi.muted.value) { history.clear(); spotter.restart(); Navi.level.value = 0f }
+            else if (alive) sleep(300)
         }
         spotter.release()
         listener?.release()

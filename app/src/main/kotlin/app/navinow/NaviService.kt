@@ -11,10 +11,12 @@ class NaviService : AccessibilityService() {
     var assistant: Assistant? = null
         private set
     private lateinit var vault: Vault
+    private var scribe: Scribe? = null
 
     override fun onServiceConnected() {
         phone = Phone(this)
         vault = Vault(this)
+        Navi.muted.value = vault.muted
         instance = this
         Navi.connected.value = true
         watch(false)
@@ -25,7 +27,7 @@ class NaviService : AccessibilityService() {
     fun refresh() {
         val ready = vault.enabled && !Navi.learning.value && vault.hasKey() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (ready && assistant == null) {
-            assistant = Assistant(this, phone, vault).also { it.start() }
+            assistant = Assistant(this, phone, vault, scribe ?: Scribe(this).also { scribe = it }).also { it.start() }
             MicService.start(this)
         } else if (!ready && assistant != null) {
             assistant?.stop()
@@ -33,6 +35,14 @@ class NaviService : AccessibilityService() {
             MicService.stop(this)
         }
         if (assistant == null) Navi.phase.value = Phase.OFF
+    }
+
+    /** Turns the microphone off, for real, or back on. [talk]: from the conversation on screen, which goes on afterwards. */
+    fun mute(on: Boolean, talk: Boolean = false) {
+        vault.muted = on
+        Navi.muted.value = on
+        assistant?.mute(on, talk)
+        if (assistant != null) MicService.update(this)
     }
 
     /** Starts listening afresh, with the voice just learnt or forgotten. */
@@ -64,6 +74,8 @@ class NaviService : AccessibilityService() {
     private fun shutdown() {
         assistant?.stop()
         assistant = null
+        scribe?.release()
+        scribe = null
         if (instance === this) instance = null
         Navi.connected.value = false
         Navi.phase.value = Phase.OFF

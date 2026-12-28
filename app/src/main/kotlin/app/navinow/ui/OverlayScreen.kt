@@ -5,9 +5,11 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -17,7 +19,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -25,6 +29,7 @@ import app.navinow.core.Tank
 import app.navinow.Dock
 import app.navinow.Navi
 import app.navinow.Phase
+import app.navinow.talking
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import kotlinx.coroutines.delay
@@ -49,6 +54,7 @@ fun OverlayScreen(dock: Dock) {
     Box(Modifier.fillMaxSize().onSizeChanged(dock::resize)) {
         Glow(phase, shown, clock)
         Bubble(phase, shown, pos::value)
+        Mic(shown && talking(phase), dock, pos::value)
         Square(phase, shown, dock, clock, pos::value)
         Mouse(shown, pos::value)
     }
@@ -88,13 +94,35 @@ private fun Square(phase: Phase, shown: Boolean, dock: Dock, clock: FloatState, 
     }
 }
 
+/** The button that turns the microphone off: a small drop of glass that comes out of the square. */
+@Composable
+private fun Mic(shown: Boolean, dock: Dock, pos: () -> Offset) {
+    val out by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = if (shown) .62f else 1f, stiffness = if (shown) 260f else 700f), label = "out")
+    val muted by Navi.muted.collectAsState()
+    val off by animateFloatAsState(if (muted) 1f else 0f, spring(dampingRatio = .7f, stiffness = 420f), label = "off")
+    val away by animateFloatAsState(dock.mic().x - dock.at.x, spring(dampingRatio = .75f, stiffness = 300f), label = "away")
+    if (!shown && out < .02f) return
+    val half = with(LocalDensity.current) { Dock.MIC.dp.toPx() / 2 }
+    fun at() = (pos() + Offset(away * out, 0f) - Offset(half, half)).round()
+    val behind = rememberBehind { at() }
+    val photo by Navi.behind.collectAsState()
+    Box(
+        Modifier.offset { at() }.size(Dock.MIC.dp).graphicsLayer { alpha = (out * 1.4f).coerceIn(0f, 1f); val k = .5f + .5f * out; scaleX = k; scaleY = k },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.matchParentSize().glass(behind, CircleShape, lerp(Color.White.copy(if (photo == null) .8f else .5f), Ink.Navy.copy(.86f), off.coerceIn(0f, 1f)), blur = 4.dp, bend = 10.dp))
+        MicIcon(off)
+    }
+}
+
 /** What Navi hears, says or does, on a drop of glass next to the square. */
 @Composable
 private fun Bubble(phase: Phase, shown: Boolean, pos: () -> Offset) {
     val heard by Navi.heard.collectAsState()
+    val draft by Navi.draft.collectAsState()
     val said by Navi.said.collectAsState()
     val action by Navi.action.collectAsState()
-    val text = when (phase) { Phase.LISTENING, Phase.THINKING -> heard; Phase.ACTING -> action; else -> said }.trim()
+    val text = when (phase) { Phase.LISTENING, Phase.THINKING, Phase.MUTED -> "$heard $draft"; Phase.ACTING -> action; else -> said }.trim()
     // While it works, each action shows up for a moment, then leaves the screen alone.
     var fresh by remember { mutableStateOf(true) }
     LaunchedEffect(text, phase) { fresh = true; if (phase == Phase.ACTING) { delay(1600); fresh = false } }
@@ -124,8 +152,25 @@ private fun Bubble(phase: Phase, shown: Boolean, pos: () -> Offset) {
             .padding(horizontal = if (small) 13.dp else 17.dp, vertical = if (small) 7.dp else 12.dp),
     ) {
         val s = kept.value
+        val live = phase == Phase.LISTENING || phase == Phase.THINKING
+        // The words come in small groups: they are poured out evenly, as they are spoken.
+        val pen = remember { Animatable(0f) }
+        LaunchedEffect(s, live) {
+            if (!live) return@LaunchedEffect pen.snapTo(0f)
+            if (pen.value > s.length) pen.snapTo((s.length - 12f).coerceAtLeast(0f))
+            pen.animateTo(s.length + FADE, tween(((s.length + FADE - pen.value) * 26).toInt().coerceIn(90, 620), easing = LinearEasing))
+        }
+        val from = if (s.length > 110) s.length - 108 else 0
         BasicText(
-            if (s.length > 110) "…" + s.takeLast(108) else s,
+            buildAnnotatedString {
+                if (from > 0) append("…")
+                append(s.substring(from))
+                if (live && pen.value < s.length + FADE) {
+                    val shift = (if (from > 0) 1 else 0) - from
+                    for (i in maxOf(from, (pen.value - FADE).toInt()) until s.length)
+                        addStyle(SpanStyle(Ink.Navy.copy(((pen.value - i) / FADE).coerceIn(0f, 1f))), i + shift, i + shift + 1)
+                }
+            },
             style = TextStyle(color = Ink.Navy, fontSize = if (small) 13.sp else 16.sp, lineHeight = if (small) 16.sp else 21.sp, fontWeight = FontWeight.Medium),
             maxLines = if (small) 1 else 4, overflow = TextOverflow.Ellipsis,
         )
@@ -199,4 +244,6 @@ private fun Mouse(shown: Boolean, home: () -> Offset) {
 }
 
 private val side = Dock.SIDE.dp
+/** Over how many letters the live text fades in. */
+private const val FADE = 7f
 private val Glide = CubicBezierEasing(.4f, 0f, .12f, 1f)

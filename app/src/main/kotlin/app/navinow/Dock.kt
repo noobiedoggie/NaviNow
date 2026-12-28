@@ -48,5 +48,11 @@ class Dock(private val density: Float, private val top: Int, private val vault: 
         return Offset(o.x.coerceIn(m, maxOf(m, screen.width - m)), o.y.coerceIn(top + m, maxOf(top + m, screen.height - m - 14 * density)))
     }
 
-    companion object { const val SIDE = 72 }
+    /** The centre of the microphone button for a square at [o]: beside it, on the side where there is room. */
+    fun mic(o: Offset = at): Offset {
+        val gap = side / 2 + (10 + MIC / 2) * density
+        return Offset(o.x + if (at.x + gap + (MIC / 2 + 6) * density < screen.width) gap else -gap, o.y)
+    }
+
+    companion object { const val SIDE = 72; const val MIC = 44 }
 }

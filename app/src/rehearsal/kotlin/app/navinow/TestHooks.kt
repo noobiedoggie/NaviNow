@@ -58,7 +58,7 @@ class TestHooks : BroadcastReceiver() {
                             when (n) {
                                 "tap" -> put("id", id ?: error("\"$a\" not on screen:\n${ask.text}"))
                                 "type_text" -> { put("text", a); put("submit", false); Regex("(?m)^(\\d+) field").find(ask.text)?.let { put("id", it.groupValues[1].toInt()) } }
-                                "scroll" -> put("direction", a); "press" -> put("key", a); "open_url" -> put("url", a); "wait" -> put("seconds", 1)
+                                "scroll" -> put("direction", a); "open_store" -> put("query", a); "press" -> put("key", a); "open_url" -> put("url", a); "wait" -> put("seconds", 1)
                                 "play_chess" -> {}
                                 "done" -> { put("summary", "ok"); put("success", true) }
                                 else -> put("name", a)
@@ -81,8 +81,8 @@ class TestHooks : BroadcastReceiver() {
             "overlay" -> {
                 val (p, heard, act) = arg.split("|")
                 Navi.behind.value = s!!.phone.display()
-                val o = overlay ?: Overlay(s, Vault(c)) {}.also { o -> s.phone.around = o::under }.also { overlay = it }
-                Navi.phase.value = Phase.valueOf(p); Navi.heard.value = heard; Navi.said.value = heard; Navi.action.value = act; Navi.level.value = .55f
+                val o = overlay ?: Overlay(s, Vault(c), {}, {}).also { o -> s.phone.around = o::under }.also { overlay = it }
+                Navi.phase.value = Phase.valueOf(p); Navi.heard.value = ""; Navi.draft.value = heard; Navi.said.value = heard; Navi.action.value = act; Navi.level.value = .55f
                 if (p == "ASLEEP") { o.hide(); Navi.target.value = null } else o.show()
                 "shown"
             }
@@ -108,9 +108,16 @@ class TestHooks : BroadcastReceiver() {
                 "playing ${d.size * Ear.CHUNK_MS} ms"
             }
             "print" -> Vault(c).print.let { "learnt=${it != null} bar=${it?.bar}" }
+            "refused" -> { s!!.assistant!!.speakLocally("Ta clé API est refusée par Google."); "asked" }
             "google" -> { Gemini.host = "http://127.0.0.1:$arg"; "host set" }
             "wake" -> { s!!.assistant!!.wake(); "awake" }
-            "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value}"
+            "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value} muted=${Navi.muted.value} " +
+                "recording=${c.getSystemService(android.media.AudioManager::class.java).activeRecordingConfigurations.size} text=${Navi.heard.value}|${Navi.draft.value}|"
+            "apps" -> withContext(Dispatchers.Default) { s!!.phone.apps().joinToString() }
+            // Where the finger finds the microphone button.
+            "button" -> s!!.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let {
+                val d = Dock(c.resources.displayMetrics.density, 100, Vault(c), androidx.compose.ui.unit.IntSize(it.width(), it.height())).mic(); "at ${d.x.toInt()} ${d.y.toInt()}" }
+            "memory" -> android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }.let { "total=${it.totalPss / 1024} MB native=${it.nativePss / 1024} MB" }
             else -> "?"
         }
     }

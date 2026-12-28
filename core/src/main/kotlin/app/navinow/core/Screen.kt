@@ -72,6 +72,10 @@ interface Device {
     suspend fun press(key: String): Boolean
     suspend fun openApp(name: String): String?
     suspend fun openUrl(url: String): Boolean
+    /** Searches the app store of the phone. */
+    suspend fun openStore(query: String): Boolean = false
+    /** The names of the installed apps. */
+    suspend fun apps(): List<String> = emptyList()
     /** Returns once the interface has stopped moving. */
     suspend fun settle(maxMs: Long = 2500)
 }

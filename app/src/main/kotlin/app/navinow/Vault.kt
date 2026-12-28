@@ -19,6 +19,10 @@ class Vault(private val context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(v) = prefs.edit().putBoolean("enabled", v).apply()
 
+    var muted: Boolean
+        get() = prefs.getBoolean("muted", false)
+        set(v) = prefs.edit().putBoolean("muted", v).apply()
+
     var voice: String
         get() = prefs.getString("voice", null) ?: VOICES.first().first
         set(v) = prefs.edit().putString("voice", v).apply()

@@ -22,6 +22,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import app.navinow.core.Device
+import app.navinow.core.Names
 import app.navinow.core.Node
 import app.navinow.core.Pixels
 import app.navinow.core.Screen
@@ -31,6 +32,8 @@ import java.text.Normalizer
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.math.abs
+
+private const val PLAY = "com.android.vending"
 
 /** The real phone, driven through the accessibility service. */
 class Phone(private val service: AccessibilityService) : Device {
@@ -282,6 +285,20 @@ class Phone(private val service: AccessibilityService) : Device {
         return if (go(launch)) app.loadLabel(pm).toString() else null
     }
 
+    override suspend fun openStore(query: String): Boolean {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?c=apps&q=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        coming = PLAY
+        if (go(Intent(i).setPackage(PLAY))) return true
+        coming = null
+        return go(i)
+    }
+
+    override suspend fun apps(): List<String> = withContext(Dispatchers.Default) {
+        val pm = service.packageManager
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .filter { it.activityInfo.packageName != service.packageName }.map { it.loadLabel(pm).toString().trim() }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+    }
+
     private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).lowercase().filter { it.isLetterOrDigit() }
 
     private fun score(label: String, wanted: String, r: ResolveInfo): Int? = when {
@@ -290,6 +307,8 @@ class Phone(private val service: AccessibilityService) : Device {
         label.startsWith(wanted) || wanted.startsWith(label) && label.length > 2 -> 80 - kotlin.math.abs(label.length - wanted.length)
         wanted.length > 2 && wanted in label -> 60 - (label.length - wanted.length)
         wanted.length > 3 && wanted in r.activityInfo.packageName.lowercase() -> 20
+        // A name heard is often one letter away from the one written.
+        wanted.length > 4 && Names.far(label, wanted) <= wanted.length / 5 -> 10
         else -> null
     }
 

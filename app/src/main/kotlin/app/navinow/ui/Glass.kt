@@ -1,6 +1,7 @@
 package app.navinow.ui
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -8,7 +9,11 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,5 +87,19 @@ fun GlassSwitch(on: Boolean, behind: Backdrop, onChange: (Boolean) -> Unit) {
                 .graphicsLayer { translationX = p * 34.dp.toPx(); val stretch = 1f + .35f * p * (1 - p); scaleX = stretch }
                 .glass(behind, CircleShape, Color.White.copy(.78f), blur = 1.dp, bend = 10.dp),
         )
+    }
+}
+
+/** A microphone, struck through as [off] goes to 1. */
+@Composable
+fun MicIcon(off: Float) = Canvas(Modifier.size(20.dp)) {
+    val k = off.coerceIn(0f, 1f); val c = lerp(Ink.Navy, Color.White, k); val w = 1.9.dp.toPx(); val u = size.width / 20
+    drawRoundRect(c, Offset(7 * u, 1.5f * u), Size(6 * u, 10.5f * u), CornerRadius(3 * u))
+    drawArc(c, 0f, 180f, false, Offset(3.8f * u, 3.2f * u), Size(12.4f * u, 12.2f * u), style = Stroke(w, cap = StrokeCap.Round))
+    drawLine(c, Offset(10 * u, 15.6f * u), Offset(10 * u, 18.4f * u), w, StrokeCap.Round)
+    if (k > .01f) {
+        val a = Offset(2.6f * u, 2f * u); val b = a + Offset(15f * u, 16f * u) * k
+        drawLine(Ink.Navy, a + Offset(1.5f * u, -1.2f * u), b + Offset(1.5f * u, -1.2f * u), w * 1.3f, StrokeCap.Round)
+        drawLine(c, a, b, w, StrokeCap.Round)
     }
 }

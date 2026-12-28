@@ -22,12 +22,12 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /** Ties the ear, the voice and the screen agent together. */
-class Assistant(private val service: NaviService, private val phone: Phone, private val vault: Vault) {
+class Assistant(private val service: NaviService, private val phone: Phone, private val vault: Vault, private val scribe: Scribe) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val speaker = Speaker(service)
     private val ear = Ear(service, vault.print, ::woken, ::pcm)
     private val gate = Gate(Ear.CHUNK_MS, { ear.mine(it, easy = System.currentTimeMillis() - wokenAt < 10_000) }, ::send)
-    private val overlay = Overlay(service, vault, ::halt)
+    private val overlay = Overlay(service, vault, ::halt) { service.mute(!Navi.muted.value, talk = true) }
     private val power = service.getSystemService(PowerManager::class.java)
     private val awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navi:ear").apply { setReferenceCounted(false) }
 
@@ -50,12 +50,15 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     /** All the speech since the wake word, the voices Navi does not know included. */
     @Volatile private var noise = 0
     @Volatile private var stale = false
+    private var still = 0
     private var answered = false
     private var met = false
     private var misses = 0
     private var redials = 0
     private var lastActive = 0L
     private var ticker: Job? = null
+    /** Until when the square waits on screen with the microphone off, so that one touch resumes the conversation. */
+    private var parked = 0L
 
     // Task
     private var task: Job? = null
@@ -97,6 +100,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         wokenAt = System.currentTimeMillis()
         stale = false
         gate.trust()
+        scribe.restart(); preroll.forEach(scribe::feed); still = 0
         ear.streaming = true
         scope.launch { wake() }
     }
@@ -104,11 +108,15 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private fun pcm(pcm: ShortArray, rms: Float, voiced: Boolean) {
         // On the loudspeaker Navi would answer itself. "Navi now" still cuts it off: the spotter keeps running.
         val deaf = speaker.speaking && !private
-        if (deaf || stale) { stale = false; gate.reset() }
+        if (deaf || stale) { if (stale || Navi.draft.value.isNotEmpty()) scribe.restart(); stale = false; gate.reset() }
         if (deaf) return send(ShortArray(pcm.size), false)
         if (voiced) noise += Ear.CHUNK_MS
         if (!speaker.speaking) Navi.level.value = (rms / 3500f).coerceIn(0f, 1f)
+        val stranger = gate.foreign
         gate.feed(pcm, voiced)
+        // The words of the owner only, and no work in silence.
+        still = if (voiced) 0 else still + Ear.CHUNK_MS
+        if (gate.foreign) { if (!stranger) scribe.restart() } else if (still < 2600) scribe.feed(pcm)
     }
 
     private fun send(pcm: ShortArray, speaking: Boolean) {
@@ -133,7 +141,9 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
 
     /** Called by the wake word, or by a tap on the boat in the app. */
     fun wake() {
+        if (Navi.muted.value) return service.mute(false, talk = true)
         buzz()
+        parked = 0
         lastActive = System.currentTimeMillis()
         wokenAt = lastActive
         leaving = false; met = false; spoken = 0; noise = 0; misses = 0; redials = 0
@@ -177,14 +187,14 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
                 }
             }
             override fun onAudio(pcm: ByteArray) { if (voice === v) { reacted(); speaker.play(pcm) } }
-            override fun onHeard(text: String) = main(v) { Navi.said.value = ""; Navi.heard.value += text; waiting = true; lastActive = System.currentTimeMillis() }
+            override fun onHeard(text: String) = main(v) { Navi.said.value = ""; Navi.heard.value += text; scribe.restart(); waiting = true; lastActive = System.currentTimeMillis() }
             override fun onSaid(text: String) = main(v) { Navi.said.value += text; lastActive = System.currentTimeMillis() }
             override fun onInterrupted() { if (private) speaker.hush() }
             override fun onTurnDone() = main(v) {
                 // The model gave up in silence: the user must know.
                 val silent = !answered && spoken > 500 && System.currentTimeMillis() - lastVoice > 400
                 answered = false
-                if (silent) lost() else { waiting = false; Navi.heard.value = "" }
+                if (silent) lost() else { waiting = false; Navi.heard.value = ""; if (System.currentTimeMillis() - lastVoice > 900) scribe.restart() }
             }
             override fun onCall(call: Call) = main(v) { reacted(); v.respond(call, runCatching { handle(call, v) }.getOrElse { "failed: ${it.message}" }) }
             override fun onClosed(error: BrainError?) = main(v) { dropped(error) }
@@ -220,7 +230,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         lastActive = System.currentTimeMillis()
         val v = voice
         if (v != null && !synchronized(lock) { ready }) { v.close(); return dropped(BrainError(408, "too slow")) }
-        waiting = false; spoken = 0; noise = 0; wokenAt = lastActive; Navi.heard.value = ""
+        waiting = false; spoken = 0; noise = 0; wokenAt = lastActive; Navi.heard.value = ""; scribe.restart()
         synchronized(lock) { unheard.clear() }
         if (task?.isActive == true) return
         if (++misses > 2) { leaving = true; return say("silent") }
@@ -256,6 +266,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         speaker.silence(false)
         waiting = false; spoken = 0
         question?.complete("no answer")
+        scribe.restart()
         Navi.heard.value = ""
         Navi.said.value = ""
     }
@@ -263,6 +274,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     /** Has Navi say something, opening a voice if none is up. The microphone stays closed unless [listen]. */
     private fun tell(text: String, listen: Boolean) {
         lastActive = System.currentTimeMillis()
+        if (Navi.muted.value) parked = maxOf(parked, lastActive + 30_000) // the way back to the microphone
         val v = voice
         val up = synchronized(lock) { ready }
         if (v != null && up) v.text(text) else intro += text
@@ -281,7 +293,10 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
                 if (spoken < 500 && now - lastVoice > 2500) spoken = 0
                 if (leaving && spoken > 600 && !speaker.speaking) leaving = false
                 val idle = now - lastActive
-                if (voice != null && !speaker.speaking) {
+                if (Navi.muted.value) {
+                    // Nothing can be heard, so nothing is missing. The line is kept a while, then only the square stays.
+                    if (voice != null && !speaker.speaking && question == null && idle > (if (!ear.streaming) 2500 else if (waiting) 12_000 else if (busy) 5000 else 25_000)) close()
+                } else if (voice != null && !speaker.speaking) {
                     if (leaving && idle > 500) close()
                     // Heard but not understood, or taken for someone else, or no line at all: never leave without a word.
                     else if (idle > (if (waiting) 9000 else 6000) && (spoken > 500 || !met && ear.streaming && (noise > 1200 || !synchronized(lock) { ready }))) lost()
@@ -290,6 +305,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
                 Navi.phase.value = when {
                     speaker.speaking -> Phase.SPEAKING
                     waiting && now - lastVoice > 450 -> Phase.THINKING
+                    Navi.muted.value && now < parked && (!busy || question != null) -> Phase.MUTED
                     voice != null && ear.streaming && (!busy || idle < 2500 || question != null) -> Phase.LISTENING
                     busy -> Phase.ACTING
                     voice != null -> Phase.THINKING
@@ -301,6 +317,28 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         }
     }
 
+    /** The microphone goes off or comes back. With [talk], the conversation on screen waits for it, or resumes. */
+    fun mute(on: Boolean, talk: Boolean) {
+        val now = System.currentTimeMillis()
+        lastActive = now
+        stale = true
+        Navi.level.value = 0f
+        if (on) {
+            // What was already said gets its answer: a moment of silence tells Google the sentence is over.
+            if (voice != null && ear.streaming) repeat(900 / Ear.CHUNK_MS) { send(ShortArray(Ear.CHUNK), false) }
+            spoken = 0; noise = 0
+            parked = if (talk || voice != null) now + 120_000 else 0
+            scribe.restart()
+        } else {
+            parked = 0
+            if (!talk) return
+            if (voice == null) return wake()
+            wokenAt = now
+            ear.streaming = true
+        }
+        if (parked > 0 || voice != null) tick()
+    }
+
     // ---- What the voice can do
 
     private suspend fun handle(c: Call, v: Voice): String {
@@ -309,7 +347,8 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         fun done(ok: Boolean) = if (ok) "done" else "failed"
         return when (c.name) {
             "run_task" -> if (locked) hidden else { begin(c.str("goal") ?: return "missing goal"); "Started. You will be told when it ends." }
-            "open_app" -> if (locked) hidden else phone.openApp(c.str("name").orEmpty())?.let { "opened $it" } ?: "This app is not installed."
+            "open_app" -> if (locked) hidden else phone.openApp(c.str("name").orEmpty())?.let { "opened $it" }
+                ?: "This app is not installed. If the user means one of the installed apps, open that one. Otherwise say it is not installed and ask whether to install it: only once they agree, call run_task. Installed: ${phone.apps().take(160).joinToString(", ")}"
             "open_url" -> if (locked) hidden else done(phone.openUrl(c.str("url").orEmpty()))
             "control" -> done(control(c.str("action").orEmpty()))
             "set_timer" -> done(phone.go(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, c.int("seconds") ?: return "missing duration")
@@ -406,6 +445,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
         speaker.hush()
         cancelTask()
         close()
+        parked = 0
     }
 
     // ---- Small senses
@@ -413,10 +453,10 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
     private fun buzz() = service.getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
 
     /** The phone's own voice, for when Google cannot be reached. */
-    private fun speakLocally(text: String) {
+    fun speakLocally(text: String) {
         Navi.said.value = text
         val say = { t: TextToSpeech -> t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "navi"); Unit }
-        tts?.let(say) ?: run { tts = TextToSpeech(service) { if (it == TextToSpeech.SUCCESS) tts?.let(say) } }
+        tts?.let(say) ?: run { tts = TextToSpeech(service) { Log.i(Ear.TAG, "phone voice: ${it == TextToSpeech.SUCCESS}"); if (it == TextToSpeech.SUCCESS) tts?.let(say) } }
     }
 
     companion object {

@@ -6,7 +6,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.hypot
 
-enum class Phase { OFF, ASLEEP, LISTENING, THINKING, SPEAKING, ACTING }
+/** MUTED: the conversation waits, with the microphone off. */
+enum class Phase { OFF, ASLEEP, LISTENING, THINKING, SPEAKING, ACTING, MUTED }
 
 /** Where the mouse goes on screen, in pixels, and how long it takes. [n] changes every time; [pull] when the button is held down. */
 data class Target(val x: Int, val y: Int, val n: Int, val ms: Int, val pull: Boolean = false)
@@ -22,7 +23,11 @@ object Navi {
     val looking = MutableStateFlow(false)
     /** Goes up when someone else says "Navi now". */
     val stranger = MutableStateFlow(0)
+    /** The user turned the microphone off. */
+    val muted = MutableStateFlow(false)
     val heard = MutableStateFlow("")
+    /** What is being said right now, before Google sends its own version. */
+    val draft = MutableStateFlow("")
     val said = MutableStateFlow("")
     val action = MutableStateFlow("")
     val level = MutableStateFlow(0f)
