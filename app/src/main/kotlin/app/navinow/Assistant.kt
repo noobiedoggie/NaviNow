@@ -284,7 +284,7 @@ class Assistant(private val service: NaviService, private val phone: Phone, priv
                 if (voice != null && !speaker.speaking) {
                     if (leaving && idle > 500) close()
                     // Heard but not understood, or taken for someone else, or no line at all: never leave without a word.
-                    else if (idle > 6000 && (spoken > 500 || !met && ear.streaming && (noise > 1200 || !synchronized(lock) { ready }))) lost()
+                    else if (idle > (if (waiting) 9000 else 6000) && (spoken > 500 || !met && ear.streaming && (noise > 1200 || !synchronized(lock) { ready }))) lost()
                     else if (question == null && idle > (if (!ear.streaming) 2500 else if (busy) 5000 else 9000)) close()
                 }
                 Navi.phase.value = when {

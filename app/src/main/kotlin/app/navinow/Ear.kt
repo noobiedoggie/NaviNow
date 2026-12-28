@@ -73,7 +73,7 @@ class Ear(private val context: Context, private val print: Voiceprint?, private 
 
     /** How much [clip] sounds like the owner, null when no voice was learnt. Only called on this thread. */
     private fun likeness(clip: List<ShortArray>): Float? =
-        listener?.voice(Voiceprint.trim(floats(clip)))?.let { print?.likeness(it) }?.also { Log.i(TAG, "voice %.2f".format(it)) }
+        listener?.voice(floats(clip).let { all -> Voiceprint.trim(all).takeIf { it.size > RATE * .4f } ?: all })?.let { print?.likeness(it) }?.also { Log.i(TAG, "voice %.2f".format(it)) }
 
     /** Whether the owner speaks in [clip], null when no voice was learnt. A bit [easy] right after the wake word. */
     fun mine(clip: List<ShortArray>, easy: Boolean): Boolean? {
