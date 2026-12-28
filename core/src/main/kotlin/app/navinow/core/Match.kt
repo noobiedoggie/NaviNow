@@ -30,7 +30,7 @@ internal class Match(private val device: Device, private val listener: AgentList
         board = spot
         zoom = first.zoom
         val look = look(first, spot)
-        val going = chess?.takeIf { fen == null && it.result() == null && (seen(look).contentEquals(it.occupied()) || reply(it, look, null) != null) }
+        val going = chess?.takeIf { fen == null && it.result() == null && (seen(look).contentEquals(it.occupied()) || reply(it, look) != null) }
         if (going == null) begin(look, fen)?.let { return it }
         while (true) {
             val c = chess!!
@@ -82,22 +82,20 @@ internal class Match(private val device: Device, private val listener: AgentList
             whiteBelow = below
             if (seen(l).contentEquals(want)) { chess = start; return null }
             // Playing Black, the opponent may have started already.
-            if (fen == null && !below) reply(start, l, null)?.let { start.play(it); chess = start; return null }
+            if (fen == null && !below) reply(start, l)?.let { start.play(it); chess = start; return null }
         }
         return UNKNOWN
     }
 
-    /** The only legal move that leads from [c] to what is on screen. Between two captures, the square that changed most. */
-    private fun reply(c: Chess, l: Look, before: Look?): Int? {
+    /** The legal move that leads from [c] to what is on screen. Between two captures, the one whose square changed hands. */
+    private fun reply(c: Chess, l: Look): Int? {
         val now = seen(l)
-        val fit = c.legal().filter { c.after(it).contentEquals(now) }
-        fun change(m: Int): Float { val i = turn(Chess.cell(Chess.dest(m))); return if (before == null) 0f else l.luma[i].indices.map { abs(l.luma[i][it] - before.luma[i][it]) }.average().toFloat() }
-        return fit.maxWithOrNull(compareBy<Int> { change(it) }.thenBy { Chess.promo(it) })
+        val g = if (c.white) 1 else -1
+        return c.legal().filter { c.after(it).contentEquals(now) }
+            .maxWithOrNull(compareBy<Int> { g * l.shade(turn(Chess.cell(Chess.dest(it)))) }.thenBy { Chess.promo(it) })
     }
 
     // ---- Playing
-
-    private var last: Look? = null
 
     /** Plays our move and waits until it shows. Returns what went wrong, or null. */
     private suspend fun move(c: Chess): String? {
@@ -121,8 +119,8 @@ internal class Match(private val device: Device, private val listener: AgentList
             while (System.currentTimeMillis() < limit) {
                 val l = device.look()?.let { look(it, b) } ?: return LOST
                 val now = seen(l)
-                if (now.contentEquals(c.occupied())) { last = l; return null }
-                if (!now.contentEquals(was) && reply(c, l, last) != null) return null
+                if (now.contentEquals(c.occupied())) return null
+                if (!now.contentEquals(was) && reply(c, l) != null) return null
             }
         }
         chess = Chess(old)
@@ -138,11 +136,11 @@ internal class Match(private val device: Device, private val listener: AgentList
             val px = device.look() ?: return LOST
             val l = look(px, board!!)
             val now = seen(l)
-            if (now.contentEquals(c.occupied())) { last = l; blind = 0; guess = 0; continue }
-            val m = reply(c, l, last)
+            if (now.contentEquals(c.occupied())) { blind = 0; guess = 0; continue }
+            val m = reply(c, l)
             if (m != null) {
                 // Twice the same: the piece has arrived.
-                if (m == guess) { c.play(m); last = l; return null }
+                if (m == guess) { c.play(m); return null }
                 guess = m; blind = 0
                 continue
             }

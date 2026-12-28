@@ -43,7 +43,9 @@ class Phone(private val service: AccessibilityService) : Device {
     override suspend fun observe(): Screen = coroutineScope {
         val shot = async(Dispatchers.Default) { capture()?.let(::shrink) }
         val size = screen()
-        val (app, nodes) = withContext(Dispatchers.Default) { read(size) }
+        var (app, nodes) = withContext(Dispatchers.Default) { read(size) }
+        // A window that has just opened may still be empty.
+        for (n in 1..3) if (nodes.isEmpty()) { delay(250); withContext(Dispatchers.Default) { read(size) }.let { app = it.first; nodes = it.second } }
         val bmp = shot.await()
         val jpeg = bmp?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 62, it) }.toByteArray() }
         Screen(app, size.width(), size.height(), nodes, jpeg, bmp?.let(::pixels))

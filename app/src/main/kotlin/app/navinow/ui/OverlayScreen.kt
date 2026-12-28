@@ -47,7 +47,7 @@ fun OverlayScreen(dock: Dock) {
     val shown = born && phase != Phase.ASLEEP && phase != Phase.OFF
     val side by animateDpAsState((if (phase == Phase.ACTING) Dock.SMALL else Dock.BIG).dp, spring(dampingRatio = .7f, stiffness = 260f), label = "side")
     Box(Modifier.fillMaxSize().onSizeChanged(dock::resize)) {
-        Glow(phase, clock)
+        Glow(phase, shown, clock)
         Drop(pos::value)
         Bubble(phase, shown, side, pos::value)
         Square(phase, shown, dock, side, clock, pos::value)
@@ -94,7 +94,7 @@ private fun Bubble(phase: Phase, shown: Boolean, side: Dp, pos: () -> Offset) {
     val heard by Navi.heard.collectAsState()
     val said by Navi.said.collectAsState()
     val action by Navi.action.collectAsState()
-    val text = when (phase) { Phase.LISTENING, Phase.THINKING -> heard; Phase.ACTING -> action; else -> said }.trim()
+    val text = if (!shown) 0f else when (phase) { Phase.LISTENING, Phase.THINKING -> heard; Phase.ACTING -> action; else -> said }.trim()
     // While it works, each action shows up for a moment, then leaves the screen alone.
     var fresh by remember { mutableStateOf(true) }
     LaunchedEffect(text, phase) { fresh = true; if (phase == Phase.ACTING) { delay(1600); fresh = false } }
@@ -133,7 +133,7 @@ private fun Bubble(phase: Phase, shown: Boolean, side: Dp, pos: () -> Offset) {
 }
 
 @Composable
-private fun Glow(phase: Phase, clock: FloatState) {
+private fun Glow(phase: Phase, shown: Boolean, clock: FloatState) {
     val on = animateFloatAsState(when (phase) { Phase.LISTENING, Phase.THINKING, Phase.SPEAKING -> 1f; Phase.ACTING -> .28f; else -> 0f }, tween(520, easing = FastOutSlowInEasing), label = "glow")
     val level = animateFloatAsState(Navi.level.collectAsState().value, spring(stiffness = 300f), label = "level")
     Canvas(Modifier.fillMaxSize()) {
@@ -145,7 +145,7 @@ private fun Glow(phase: Phase, clock: FloatState) {
         val w = 26.dp.toPx() * (1f + 1.1f * v)
         edge(Ink.Sky, pulse(0f), Offset(0f, w * 1.3f), Offset.Zero, Size(size.width, w * 1.3f))
         edge(Ink.Cyan, pulse(1.6f), Offset(w, 0f), Offset.Zero, Size(w, size.height))
-        edge(Ink.Blue, pulse(3.1f), Offset(size.width - w, 0f), Offset(size.width - w, 0f), Size(w, size.height), Offset(size.width, 0f))
+        edge(Ink.Cyan, pulse(3.1f), Offset(size.width - w, 0f), Offset(size.width - w, 0f), Size(w, size.height), Offset(size.width, 0f))
         edge(Ink.Sky, pulse(4.7f), Offset(0f, size.height - w * 1.6f), Offset(0f, size.height - w * 1.6f), Size(size.width, w * 1.6f), Offset(0f, size.height))
     }
 }

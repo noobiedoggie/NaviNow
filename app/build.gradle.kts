@@ -54,6 +54,8 @@ android {
     buildFeatures { compose = true }
     androidResources { noCompress += "onnx" }
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "META-INF/versions/**") }
+    // Smaller download: compressed libraries, without the C and C++ interfaces that nothing here uses.
+    packaging { jniLibs { useLegacyPackaging = true; excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so") } }
     lint { checkReleaseBuilds = false }
 }
 
