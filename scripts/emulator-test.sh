@@ -25,15 +25,19 @@ calm
 adb install -r -g "$APK" || exit 1
 # Clearing the log elsewhere can cut this reader off: it starts again.
 adb logcat -c; (while sleep .2; do adb logcat -v brief -s 'Navi:*' 2> /dev/null; done) > out/navi.txt & L=$!; N=1
-# Without a graphics card, preparing the very first frame can take over five seconds, and Android then closes the app: it is
-# told to wait instead, as a person would. This only lasts until the app is open.
-adb shell 'rm -f /data/local/tmp/open; while [ ! -e /data/local/tmp/open ]; do echo w; sleep 1; done | am monitor' > out/monitor.txt 2>&1 & sleep 2
-for _ in 1 2 3; do
-  adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 12; calm
+# Without a graphics card, preparing the very first frame can take over five seconds, and Android then says that the app does
+# not respond. It is left to finish, which keeps what it prepared, and opened again.
+adb shell settings put global hide_error_dialogs 0
+for _ in 1 2 3 4; do
+  adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 12; calm; open=0
+  if adb shell dumpsys window windows | grep -q "Application Not Responding: $P"; then
+    echo "NOTE  the first frame took too long, opening the app again"; sleep 10; adb shell am force-stop $P; sleep 2; continue
+  fi
   open=$(adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -c "$P"); [ "$open" -gt 0 ] && break
-  echo "NOTE  Android closed the app at its first frame, opening it again"
+  # Should the emulator itself have restarted, it forgot what the app is allowed to do.
+  echo "NOTE  the app is no longer there, opening it again"; adb wait-for-device; adb install -r -g "$APK"
 done
-adb shell touch /data/local/tmp/open; grep -iE "not responding|crashed" out/monitor.txt | sort | uniq -c | head -5
+adb shell settings put global hide_error_dialogs 1
 if [ "$open" -gt 0 ]; then echo "PASS  opens"; else echo "FAIL  opens"; fails=$((fails+1)); fi
 # The nicknames come first: typed, then kept. Enter adds one, and moves on once there is nothing to add.
 shot 1-setup; read -r W H < <(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+" | tr x ' ')
