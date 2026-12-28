@@ -94,7 +94,7 @@ private fun Bubble(phase: Phase, shown: Boolean, side: Dp, pos: () -> Offset) {
     val heard by Navi.heard.collectAsState()
     val said by Navi.said.collectAsState()
     val action by Navi.action.collectAsState()
-    val text = if (!shown) 0f else when (phase) { Phase.LISTENING, Phase.THINKING -> heard; Phase.ACTING -> action; else -> said }.trim()
+    val text = when (phase) { Phase.LISTENING, Phase.THINKING -> heard; Phase.ACTING -> action; else -> said }.trim()
     // While it works, each action shows up for a moment, then leaves the screen alone.
     var fresh by remember { mutableStateOf(true) }
     LaunchedEffect(text, phase) { fresh = true; if (phase == Phase.ACTING) { delay(1600); fresh = false } }
@@ -134,7 +134,7 @@ private fun Bubble(phase: Phase, shown: Boolean, side: Dp, pos: () -> Offset) {
 
 @Composable
 private fun Glow(phase: Phase, shown: Boolean, clock: FloatState) {
-    val on = animateFloatAsState(when (phase) { Phase.LISTENING, Phase.THINKING, Phase.SPEAKING -> 1f; Phase.ACTING -> .28f; else -> 0f }, tween(520, easing = FastOutSlowInEasing), label = "glow")
+    val on = animateFloatAsState(if (!shown) 0f else when (phase) { Phase.LISTENING, Phase.THINKING, Phase.SPEAKING -> 1f; Phase.ACTING -> .28f; else -> 0f }, tween(520, easing = FastOutSlowInEasing), label = "glow")
     val level = animateFloatAsState(Navi.level.collectAsState().value, spring(stiffness = 300f), label = "level")
     Canvas(Modifier.fillMaxSize()) {
         val a = on.value
