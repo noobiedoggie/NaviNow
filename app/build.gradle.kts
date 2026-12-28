@@ -41,11 +41,12 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             ndk { abiFilters += "arm64-v8a" }
         }
-        // Same optimised code as release, plus the test hooks in src/debug. Runs on the CI emulator.
-        debug {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            ndk { abiFilters += "x86_64" }
+        // The release, plus the test hooks in src/rehearsal: what the CI emulator runs is what the phone gets.
+        create("rehearsal") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            ndk { abiFilters.clear(); abiFilters += "x86_64" }
         }
     }
 

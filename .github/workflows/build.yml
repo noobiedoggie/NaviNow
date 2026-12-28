@@ -29,7 +29,7 @@ jobs:
         run: |
           # Maven Central sometimes throttles build servers: wait, then carry on where it stopped.
           for n in 1 2 3; do
-            ./gradlew :core:test :app:assembleDebug :app:assembleRelease --console=plain 2>&1 | tee build.log && exit 0
+            ./gradlew :core:test :app:assembleRehearsal :app:assembleRelease --console=plain 2>&1 | tee build.log && exit 0
             grep -q "Too Many Requests" build.log || exit 1
             sleep 60
           done
@@ -61,7 +61,7 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash scripts/emulator-test.sh apk/debug/app-debug.apk
+          script: bash scripts/emulator-test.sh apk/rehearsal/app-rehearsal.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "emulator-${{ matrix.api }}", path: out, retention-days: 7 }
