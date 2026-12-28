@@ -20,6 +20,8 @@ adb shell settings put secure accessibility_enabled 1; sleep 4; true
 hook state "" "connected=true"
 hook spot "" "no_1=false no_2=false no_3=false yes_1=true yes_2=true yes_3=true yes_4=true" 60
 adb shell dumpsys deviceidle whitelist +$P > /dev/null; adb shell am start -n $P/.MainActivity; sleep 4; shot 3-home
+# Who is slow, the app's own thread or the emulator's software graphics?
+adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky frames:|50th|95th|Slow|gpu percentile" | tr -s ' ' | tr '\n' ';'; echo
 hook state "" "phase=ASLEEP assistant=true"
 adb shell dumpsys activity services $P | grep -E "isForeground|foregroundServiceType|types=" | head -5
 adb shell input tap 975 230; sleep 2; shot 4-settings; adb shell input keyevent BACK; sleep 1
@@ -44,6 +46,7 @@ hook overlay "ASLEEP||" "shown"; sleep 1
 # A whole conversation with a stand-in for Google: heard, done on screen although Helium is saturated, told, back to sleep.
 pip install -q --break-system-packages aiohttp; python3 scripts/fake-google.py 8899 > out/google.txt 2>&1 & G=$!
 for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:8899/ && break; sleep .5; done
+adb shell am force-stop com.android.settings # it would reopen where the last test scrolled
 adb reverse tcp:8899 tcp:8899; adb shell input keyevent HOME; sleep 1
 hook talk 8899 "restarted=true"; hook wake "" "awake"
 for n in 1 2 3 4 5 6; do shot "a$n-talk"; sleep 1.2; done
@@ -59,4 +62,8 @@ adb shell am kill $P; adb logcat -d -b crash | grep -A25 "$P" | head -60 | tee o
 [ -s out/crash.txt ] && fails=$((fails+1))
 adb logcat -d -v brief *:W | grep -iE "navi|sherpa" | tail -40 > out/warnings.txt
 adb logcat -d -b events | grep -E "am_anr|am_crash|am_proc_died" | grep "$P" | cut -c1-300
+if adb logcat -d -b events | grep "am_anr" | grep -q "$P"; then
+  adb root > /dev/null; sleep 3
+  for f in $(adb shell ls /data/anr | tr -d '\r'); do echo "-- $f"; adb shell cat "/data/anr/$f" | grep -E -A28 '^"(main|RenderThread)"' | cut -c1-150 | head -60; done
+fi
 echo "failures: $fails"; exit $fails
