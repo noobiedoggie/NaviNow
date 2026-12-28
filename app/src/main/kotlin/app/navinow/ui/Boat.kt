@@ -56,7 +56,7 @@ class Boat {
     /** Colours fade, and light and dark part: grey alone would look dull, not switched off. */
     private fun monochrome(k: Float) = ColorMatrix().apply {
         setToSaturation(1f - k)
-        val c = 1f + .5f * k; val o = -58f * k
+        val c = 1f + .42f * k; val o = -107f * k
         for (r in 0..2) { for (i in 0..2) this[r, i] *= c; this[r, 4] = o }
     }
 
