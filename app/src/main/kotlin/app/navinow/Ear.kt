@@ -62,7 +62,7 @@ class Ear(private val context: Context, private val onWake: (preroll: ByteArray)
     fun stop() {
         alive = false
         streaming = false
-        thread?.join(1500)
+        thread?.interrupt() // it frees the microphone by itself, the screen does not wait
         thread = null
     }
 

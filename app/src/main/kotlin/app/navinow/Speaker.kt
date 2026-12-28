@@ -38,7 +38,7 @@ class Speaker(context: Context) {
             .build()
         var played = generation
         while (alive) {
-            val pcm = queue.poll(250, TimeUnit.MILLISECONDS)
+            val pcm = try { queue.poll(250, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) { break }
             if (pcm == null) {
                 if (!speaking && track.playState == AudioTrack.PLAYSTATE_PLAYING) { track.pause(); track.flush(); Navi.level.value = 0f; audio.abandonAudioFocusRequest(focus) }
                 continue
@@ -57,6 +57,7 @@ class Speaker(context: Context) {
             if (played != generation) { track.pause(); track.flush(); busyUntil = 0 }
         }
         track.release()
+        audio.abandonAudioFocusRequest(focus)
     }, "navi-voice").apply { start() }
 
     fun play(pcm: ByteArray) { queue.add(pcm) }

@@ -75,7 +75,7 @@ class TestHooks : BroadcastReceiver() {
                 }
                 val t = System.currentTimeMillis()
                 val out = withContext(Dispatchers.Default) { Agent(s.phone, brain, hands).run("test") }
-                s.watch(false)
+                s.watch(false); Navi.target.value = null
                 "$out in ${System.currentTimeMillis() - t} ms"
             }
             "mouse" -> { val (x, y) = arg.split(",").map { it.toInt() }; Navi.point(x, y); "there" }

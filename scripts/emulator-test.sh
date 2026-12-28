@@ -10,8 +10,10 @@ hook() { # name, argument, expected pattern, timeout
   if grep -qE "$3" out/last.txt; then echo "PASS  $1 $2"; else echo "FAIL  $1 $2"; head -c 3000 out/last.txt; echo "-- before"; tail -n 45 out/log.txt | cut -c1-160; adb logcat -d -b crash | grep -E "Process:|Exception|Error" | head -5; fails=$((fails+1)); fi
 }
 adb shell settings put global hide_error_dialogs 1
+# Right after booting the emulator is too busy to say anything about the app.
+for _ in $(seq 30); do read -r l _ < <(adb shell cat /proc/loadavg); echo "load $l"; [ "${l%.*}" -lt 4 ] && break; sleep 3; done
 adb install -r -g "$APK" || exit 1
-adb shell am start -W -n $P/.MainActivity; sleep 5; shot 1-setup
+adb shell am start -W -n $P/.MainActivity | grep -E "Status|TotalTime"; sleep 5; shot 1-setup
 hook key "test-key-0123456789-abcdef" "stored=true read=true"; sleep 2; shot 2-setup-control
 adb shell settings put secure enabled_accessibility_services $P/$P.NaviService
 adb shell settings put secure accessibility_enabled 1; sleep 4; true
@@ -41,7 +43,7 @@ hook overlay "ASLEEP||" "shown"; sleep 1
 
 # A whole conversation with a stand-in for Google: heard, done on screen although Helium is saturated, told, back to sleep.
 pip install -q --break-system-packages aiohttp; python3 scripts/fake-google.py 8899 > out/google.txt 2>&1 & G=$!
-until grep -q . <(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8899/ | grep 404); do sleep .5; done
+for _ in $(seq 40); do curl -s -o /dev/null http://127.0.0.1:8899/ && break; sleep .5; done
 adb reverse tcp:8899 tcp:8899; adb shell input keyevent HOME; sleep 1
 hook talk 8899 "restarted=true"; hook wake "" "awake"
 for n in 1 2 3 4 5 6; do shot "a$n-talk"; sleep 1.2; done
@@ -49,11 +51,12 @@ for _ in $(seq 40); do grep -q "VOICE told" out/google.txt && break; sleep 1; do
 expect() { if grep -qE "$1" out/google.txt; then echo "PASS  google: $1"; else echo "FAIL  google: $1"; fails=$((fails+1)); fi; }
 expect "VOICE models/gemini-4-live key True"; expect "VOICE heard the microphone"; expect "VOICE tool answer .*Started"
 expect "HELIUM key True image True"; expect "AGENT image True -> tap"; expect "AGENT image True -> done"; expect "VOICE told: .*C'est ouvert"
-for _ in $(seq 25); do sleep 1; hook state "" "phase=ASLEEP" 3 | grep -q PASS && break; done; hook state "" "phase=ASLEEP"
+sleep 12; hook state "" "phase=ASLEEP assistant=true"
 kill $G; cat out/google.txt
 
 # The boat must survive a crash of the service process and come back by itself.
 adb shell am kill $P; adb logcat -d -b crash | grep -A25 "$P" | head -60 | tee out/crash.txt
 [ -s out/crash.txt ] && fails=$((fails+1))
 adb logcat -d -v brief *:W | grep -iE "navi|sherpa" | tail -40 > out/warnings.txt
+adb logcat -d -b events | grep -E "am_anr|am_crash|am_proc_died" | grep "$P" | cut -c1-300
 echo "failures: $fails"; exit $fails
