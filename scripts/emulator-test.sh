@@ -49,7 +49,7 @@ hook script "open_app|Settings;tap|Search;wait|;wait|;type_text|wifi;done|" "Out
 sleep 5; hook see "" "wifi"
 hook overlay "LISTENING||" "shown"; sleep 4; shot 7a-listening
 # Drag the square with a finger: it must follow, and its water must move.
-adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & sleep .75; shot 7b-dragging; wait; shot 7c-dropped; sleep 1; shot 7d-moved
+adb shell input swipe $((W/2)) 250 $((W/3)) $((H*6/10)) 900 & D=$!; sleep .75; shot 7b-dragging; wait $D; shot 7c-dropped; sleep 1; shot 7d-moved
 hook see "" "nodes="; adb pull -q /sdcard/Android/data/$P/files/see.jpg out/7-agent-view.jpg
 hook overlay "LISTENING|Va sur chess.com et joue une partie|" "shown"; sleep 2; shot 8-heard
 hook overlay "ACTING||Lance la partie" "shown"; sleep .4; shot 9-acting
