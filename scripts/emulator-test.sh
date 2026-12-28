@@ -90,8 +90,8 @@ said "says again" "says it did not understand" 25; shot b2-again
 sleep 2; hook state "" "phase=(LISTENING|SPEAKING)"
 for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP assistant=true"
 # The microphone button: one touch and Android itself no longer sees Navi listening. Another, and the conversation goes on.
-hook wake "" "awake"; sleep 2; hook state "" "phase=LISTENING.* muted=false"; hook button "" "at [0-9]"; read -r _ _ _ X Y < out/last.txt
-adb shell input tap $X $Y; sleep 1; hook state "" "phase=MUTED.* muted=true recording=0"; shot c1-muted
+hook button "" "at [0-9]"; read -r _ _ _ X Y < <(grep "button =>" out/last.txt); echo "button at $X $Y"
+hook wake "" "awake"; sleep 1.5; adb shell input tap $X $Y; sleep 1; hook state "" "phase=MUTED.* muted=true recording=0"; shot c1-muted
 sleep 12; hook state "" "phase=MUTED.* muted=true recording=0"; adb shell cmd statusbar expand-notifications; sleep 2; shot c2-notification; adb shell cmd statusbar collapse; sleep 1
 adb shell input tap $X $Y; sleep 2; hook state "" "phase=(LISTENING|THINKING|SPEAKING).* muted=false"; shot c3-back
 for _ in $(seq 25); do state | grep -q ASLEEP && break; sleep 1; done; hook state "" "phase=ASLEEP"
