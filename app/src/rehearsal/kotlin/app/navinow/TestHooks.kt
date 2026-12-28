@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import app.navinow.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 import java.io.File
 import java.nio.ByteBuffer
@@ -113,6 +114,8 @@ class TestHooks : BroadcastReceiver() {
             "wake" -> { s!!.assistant!!.wake(); "awake" }
             "state" -> "connected=${Navi.connected.value} phase=${Navi.phase.value} assistant=${s?.assistant != null} mic=${!Navi.micBlocked.value} muted=${Navi.muted.value} " +
                 "recording=${c.getSystemService(android.media.AudioManager::class.java).activeRecordingConfigurations.size} text=${Navi.heard.value}|${Navi.draft.value}|"
+            // What is said can be on screen for a second only: it is watched from here rather than asked for now and then.
+            "text" -> withTimeoutOrNull(15_000) { Navi.draft.first { Regex(arg) in it } }.let { "seen=${it != null} $it" }
             "apps" -> withContext(Dispatchers.Default) { s!!.phone.apps().joinToString() }
             // Where the finger finds the square.
             "square" -> s!!.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let {
